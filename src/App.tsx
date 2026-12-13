@@ -39,11 +39,14 @@ import { readPresets, type IntersectionPreset } from './intersectionPresets';
 import { projectError } from './projectCheck';
 import { StreetDesigner } from './ui/StreetDesigner';
 import { readStreetBrief } from './street';
-import { refugeExample, streetExample } from './designExample';
+import { ClearanceAudit } from './ui/ClearanceAudit';
+import { auditInput, type AuditInput } from './clearanceAudit';
+import { dutchPlan,dutchCases } from './dutch';
+import { junctionExample,refugeExample, streetExample } from './designExample';
 import { selectedSources } from './refugeDesign';
 import { StartDrawing } from './ui/StartDrawing';
 import { DutchDesigner } from './ui/DutchDesigner';
-import { Bike, Footprints } from 'lucide-react';
+import { Bike, Footprints, ScanLine } from 'lucide-react';
 import { CornerDesigner, newCorner, type CornerDraft } from './ui/CornerDesigner';
 import { placementFromPoints } from './threeCenter';
 import { RefugeDesigner, type RefugeDraft } from './ui/RefugeDesigner';
@@ -432,6 +435,7 @@ export default function App() {
   const [designing, setDesigning] = useState(false);
   const [brief,setBrief]=useState(()=>readStreetBrief());
   const [street,setStreet]=useState(false);
+  const [audit,setAudit]=useState<AuditInput|null>(null);
   const [dutch, setDutch] = useState(false);
   const applyIntersection = (plan: CadElement[], append: boolean) => {
     setStartHidden(true);
@@ -955,6 +959,29 @@ export default function App() {
   const [refuge, setRefuge] = useState<RefugeDraft | null>(null);
   const pickingCorner = useRef<CornerDraft | null>(null);
   const pickingRefuge = useRef<RefugeDraft | null>(null);
+  const canDemo=!elements.length && !bgImage && !sim.doc.paths.length && !presets.length &&
+    !historyStack.length && !redoStack.length && !sim.draft && !autosaveOffer && !brief.role && !brief.notes && !sim.doc.customVehicles.length;
+  const openAudit=(example=false)=>{
+    simStore.stop();
+    setDrawer(false);
+    let drawing=elements;
+    if (example) {
+      if (!canDemo) return;
+      const {doc,notes}=junctionExample();
+      drawing=dutchPlan(dutchCases[0].options);
+      setStartHidden(true);
+      setBrief({role:0,notes});
+      if (projectName==='未命名路口配置') setProjectName('荷式路口 · 全圖淨距練習');
+      setElements(drawing);
+      setHiddenLayers([]);
+      setHistoryStack([]);setRedoStack([]);
+      selectItems([]);
+      simStore.load(doc);
+      setSimDocVersion(v=>v+1);
+      setFitRequest(n=>n+1);
+    }
+    setAudit(auditInput(drawing,simStore.doc,simStore.getResults()));
+  };
   const openRefuge = (sample = false, original?: IslandElement) => {
     setDrawer(false);
     if (appMode !== 'cad') handleModeChange('cad');
@@ -1300,6 +1327,7 @@ export default function App() {
         <RibbonButton id="design-corner" label="三心曲線" icon={<CornerDownRight />} active={activeTool === 'three_center_curve'} onClick={() => setCorner(newCorner())} />
         <RibbonButton id="design-refuge" label="庇護島" title="依車輛軌跡圈選未掃掠範圍" icon={<Shield />} active={activeTool === 'refuge_area'} onClick={() => openRefuge()} />
         <RibbonButton id="design-street" label="街道規劃" icon={<Footprints/>} title="由建築線和車輛掃掠推算人行道" onClick={()=>setStreet(true)} />
+        <RibbonButton id="design-audit" label="全圖淨距" icon={<ScanLine/>} title="檢查全圖實體與車身掃掠，預覽退讓建議" onClick={()=>openAudit()} />
         <RibbonButton id="design-dutch" label="荷式路口" icon={<Bike/>} title="自行車穿越退縮、轉角保護島與行人分段穿越" onClick={() => setDutch(true)} />
       </RibbonGroup>
       {TOOL_CATEGORIES.map(cat => (
@@ -1324,6 +1352,7 @@ export default function App() {
         <RibbonBigButton id="sim-tool-select" icon={selectIcon} label="選取" active={simTool === 'select'} onClick={() => simStore.setTool('select')} title={SIM_SELECT_DEF.desc} />
       </RibbonGroup>
       <RibbonGroup title="道路設計">
+        <RibbonButton id="sim-audit" label="全圖淨距" icon={<ScanLine/>} onClick={()=>openAudit()} disabled={!!sim.draft} title="逐項檢查實體衝突與退讓範圍"/>
         <RibbonButton label="庇護島" icon={<Shield />} onClick={() => openRefuge()} disabled={!!sim.draft} title="依完成的路徑在 CAD 圖面建立庇護島" />
       </RibbonGroup>
       <RibbonGroup title="繪製車輛軌跡">
@@ -1567,7 +1596,7 @@ export default function App() {
           {canvasAreaEl}
           {arrowBar}
           {isCad && !startHidden && autosaveReady && !autosaveOffer && !presets.length && !elements.length && !bgImage && !sim.doc.paths.length && activeTool === 'select' && (
-            <StartDrawing street={()=>setStreet(true)} create={() => setDesigning(true)} dutch={() => setDutch(true)} dismiss={() => setStartHidden(true)}
+            <StartDrawing audit={canDemo ? ()=>openAudit(true) : undefined} street={()=>setStreet(true)} create={() => setDesigning(true)} dutch={() => setDutch(true)} dismiss={() => setStartHidden(true)}
               open={() => fileInputRef.current?.click()} sample={() => openRefuge(true)} />
           )}
         </div>
@@ -1622,6 +1651,35 @@ export default function App() {
           if (!sim.doc.settings.display.showInCad) simStore.setDisplay({ showInCad: true });
           setRefuge(null);
         }} />}
+      {audit && <ClearanceAudit input={audit} canDemo={canDemo} hidden={hiddenLayers} projectName={projectName}
+        onClose={()=>setAudit(null)} onAction={action=>{
+          if (action==='demo') {openAudit(true);return;}
+          setAudit(null);
+          handleModeChange('simulation');
+        }}
+        onExport={(data,type)=>downloadBlob(new Blob([data],{type:'text/'+type+';charset=utf-8'}),projectFileBase()+'_全圖淨距.'+type)}
+        onTrace={(pathId,vehicleId)=>{
+          setAudit(null);handleModeChange('simulation');
+          simStore.selectPath(pathId);simStore.setUi({activeVehicleId:vehicleId,rightTab:'result'});
+          if(narrow)setDrawer(true);else setPanelHidden(false);
+        }}
+        onLocate={id=>{
+          const item=elements.find(e=>e.id===id);
+          if(!item)return;
+          setAudit(null);handleModeChange('cad');
+          setHiddenLayers(prev=>prev.filter(k=>k!==layerKeyOf(item)));
+          selectItems([item],true);
+        }}
+        onApply={items=>{
+          if (!items.length || audit.elements!==elements) return;
+          const updates=new Map(items.map(item=>[item.id,item]));
+          saveHistory(elements);
+          setElements(prev=>prev.map(e=>updates.get(e.id) ?? e));
+          handleModeChange('cad');
+          setAudit(null);
+          selectItems(items.filter(e=>!hiddenLayers.includes(layerKeyOf(e))),true);
+          showToast('已更新 '+items.length+' 個實體。請核對行人等候與通行空間，可一次復原。','success');
+        }}/>}
       {street && <StreetDesigner elements={elements} entries={exportableEntries(simStore)}
         hidden={sim.doc.paths.length-new Set(exportableEntries(simStore).map(e=>e.pathId)).size}
         selected={getSelectedElements().find(el=>el.type==='BuildingLine')?.id}

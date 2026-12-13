@@ -26,3 +26,27 @@ export function streetExample() {
   const line={type:'BuildingLine' as const,id:'demo-block',points:[{x:28,y:11},{x:11,y:11},{x:11,y:28}]};
   return {line,doc};
 }
+
+// 與離線包及瀏覽器驗收共用的八條前軸教學路徑。座標只對應預設「主次道路」。
+export function junctionExample() {
+  const doc=emptyDoc();
+  for (const sign of [1,-1]) {
+    const add=(name:string, points:number[][], R=12)=>{
+      const i=doc.paths.length;
+      doc.paths.push({
+        id:'example-'+i, name, color:PATH_COLORS[i%PATH_COLORS.length], vehicleIds:['aashto-p'],
+        visible:true, locked:false, drive:{...DEFAULT_DRIVE},
+        source:{kind:'polyline',nodes:points.map(([x,y])=>({p:{x:x*sign,y:y*sign},R,Ls:0}))},
+      });
+    };
+    const ew=sign===1?'東側':'西側',ns=sign===1?'北側':'南側';
+    add(ew+'直行',[[33,4.3],[-33,4.3]]);
+    add(ns+'直行',[[-2.8,33],[-2.8,-33]]);
+    add(ew+'左轉',[[33,1.25],[-2.8,1.25],[-2.8,-33]],10);
+    add(ew+'右轉',[[33,4.3],[2.8,4.3],[2.8,33]],8);
+  }
+  doc.settings.display={...doc.settings.display,poses:false,showInCad:true,wheelTracks:false,axleTracks:false};
+  doc.settings.bufferM=0.3;
+  const notes='教學路徑僅涵蓋四向直行、東西側進口左右轉。假設前軸右轉半徑 8 m、左轉半徑 10 m，僅用小客車。請另核對未納入的方向、車種、標線、等候及穿越衝突。';
+  return {doc,notes};
+}

@@ -37,6 +37,7 @@ export function transformElement(
   }
   // 整體移動與陣列複製保留兩版的相對位置。局部編輯節點不改變圈選範圍。
   if (copy.refuge?.boundary) copy.refuge = { ...copy.refuge, boundary: copy.refuge.boundary.map(tx) };
+  if (copy.landingCut) copy.landingCut = { ...copy.landingCut, previous:copy.landingCut.previous.map(tx) };
   if (copy.previousRefuge) {
     const old = copy.previousRefuge;
     copy.previousRefuge = {

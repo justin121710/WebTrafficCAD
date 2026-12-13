@@ -185,7 +185,7 @@ export function dutchPlan(o:DutchOptions) {
       const inside = getPathOffsetCurves(path.points,path.cpLeft,path.cpRight,-side*(w/2+0.18),24);
       const pad = (x:number,d:number) => pt(x,side*(h+d));
       // 穿越線端點留出人行等候區，分隔帶不橫斷行人路徑。
-      plan.push({id:newId('landing'),type:'Sidewalk',points:[
+      plan.push({id:newId('landing'),type:'Sidewalk',landing:true,points:[
         pad(outer+1.2,0),pad(padEnd,0),pad(padEnd,s-0.18),pad(outer+1.2,s-0.18)]});
       divider([pad(padEnd,0.15),pad(padEnd,s-0.18),...inside.filter(p=>
         p.x*pt(1,0).x+p.y*pt(1,0).y>Math.max(padEnd,start)-0.001),pad(far,0.15)]);

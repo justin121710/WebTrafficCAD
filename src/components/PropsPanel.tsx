@@ -354,11 +354,17 @@ export default function PropsPanel({
           <>
             <Section title="一般">
               <Row label="類型">
-                {el.type === 'Sidewalk' && el.walkSource ? <Val>建築線推算人行道</Val> :
+                {el.type === 'Sidewalk' && el.landing ? <Val>行人等候區</Val> :
+                  el.type === 'Sidewalk' && el.walkSource ? <Val>建築線推算人行道</Val> :
                   el.type === 'Sidewalk' && el.separator ? <Val>實體分隔帶</Val> :
                   <Select id="line-type-select" value={el.type as string} options={LINE_TYPES.map(t => [t, LINE_LABELS[t]] as [string, string])} onChange={t => { onSaveHistory?.(); update({ type: t }); }} />}
               </Row>
               {layerRow(el)}
+              {el.type==='Sidewalk' && el.landingCut && <>
+                <Row label="裁切淨距"><Val>{m(el.landingCut.clearance,3)}</Val></Row>
+                <Row label="原面積"><Val>{areaOf(el.landingCut.previous).toFixed(3)} m²</Val></Row>
+                <Note>{el.landingCut.sources.join('、')}。請核對等候容量、輪椅迴轉與行穿線銜接。</Note>
+              </>}
               {el.type==='Sidewalk' && el.walkSource && <>
                 <Row label="建立時延伸"><Val>{el.walkSource.side===1 ? '左' : '右'}側 {m(el.walkSource.depth)}</Val></Row>
                 <Row label="掃掠淨距"><Val>{m(el.walkSource.clearance)}</Val></Row>

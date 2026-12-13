@@ -22,8 +22,8 @@ function RoadSketch() {
   </svg>;
 }
 
-export function StartDrawing({ create, open, dismiss, sample, dutch, street }: {
-  create: () => void; open: () => void; dismiss: () => void; sample: () => void; dutch: () => void; street: () => void;
+export function StartDrawing({ create, open, dismiss, sample, dutch, street, audit }: {
+  audit?: () => void; create: () => void; open: () => void; dismiss: () => void; sample: () => void; dutch: () => void; street: () => void;
 }) {
   return <section id="start-drawing" aria-label="開始繪圖" className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(530px,calc(100%-32px))] bg-[#20262e]/98 border border-[#435160] shadow-2xl rounded-xl overflow-hidden">
     <button onClick={dismiss} aria-label="關閉開始繪圖" className="absolute right-1 top-1 p-2 hover:text-white text-slate-400"><X size={17}/></button>
@@ -48,6 +48,10 @@ export function StartDrawing({ create, open, dismiss, sample, dutch, street }: {
       <span className="rounded text-teal-200 bg-teal-300/10 px-2 py-1">街道規劃</span>
       <span className="flex-1">從建築線與車流推算人行道</span><ArrowRight size={16}/>
     </button>
+    {audit && <button id="audit-sample" onClick={audit} className="w-full px-6 py-2.5 flex gap-2 items-center border-t border-white/10 hover:bg-white/5 text-left">
+      <span className="rounded text-teal-200 bg-teal-300/10 px-2 py-1">全圖淨距</span>
+      <span className="flex-1">用八條軌跡檢查荷式路口</span><ArrowRight size={16}/>
+    </button>}
     <button onClick={sample} className="w-full px-6 py-3 flex gap-2 items-center border-t border-white/10 bg-black/10 hover:bg-white/5 text-left">
       <span className="rounded text-teal-200 bg-teal-300/10 px-2 py-1">範例</span>
       <span className="flex-1">用車輛軌跡找出庇護島</span><ArrowRight size={16}/>

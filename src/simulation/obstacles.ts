@@ -28,7 +28,7 @@ export function buildObstacles(elements: CadElement[], opts: ObstacleOptions): O
   const out: Obstacle[] = [];
   elements.forEach(el => {
     const t = el.type as string;
-    const label = el.type === 'Sidewalk' && el.separator ? '實體分隔帶' : MARKING_NAMES[t] || t;
+    const label = el.type === 'Sidewalk' && el.landing ? '行人等候區' : el.type === 'Sidewalk' && el.separator ? '實體分隔帶' : MARKING_NAMES[t] || t;
     try {
       if (t === 'BuildingLine') {
         getElementPrimitives(el).forEach((p, k) => {

@@ -108,7 +108,24 @@ try {
   const demo=combinedExample(JSON.parse(files['examples/dutch-junction.json'].toString()));
   files['examples/dutch-before.json']=Buffer.from(demo.before);
   files['examples/dutch-after.json']=Buffer.from(demo.after);
-  files['examples/dutch-clearance.csv']=Buffer.from(demo.csv);
+  const exercise=await page();
+  await exercise.setContent(app.toString());
+  await exercise.locator('input[accept=".json"]').setInputFiles({
+    name:'dutch-before.json',mimeType:'application/json',buffer:files['examples/dutch-before.json'],
+  });
+  await exercise.locator('#app-toast').filter({hasText:/已開啟專案/}).waitFor();
+  await exercise.locator('#design-audit').click();
+  await exercise.locator('#audit-detail').waitFor();
+  const exportReview=async name=>{
+    const wait=exercise.waitForEvent('download');
+    await exercise.getByRole('button',{name,exact:true}).click();
+    return readFile(await (await wait).path());
+  };
+  files['examples/dutch-clearance.csv']=await exportReview('明細 CSV');
+  const body=await exportReview('可列印報表');
+  assert.ok(body.toString().includes('8 處待處理'));
+  files['examples/dutch-clearance.pdf']=await pdf(body.toString());
+  await exercise.close();
   console.log('已驗證八條教學軌跡、八座島體及調整後的實體淨距');
   const template=await readFile('docs/street-study.html','utf8');
   const html=template.replace(/{{(\w+)}}/g,(_,key)=>{assert.ok(shots[key]);return shots[key];});

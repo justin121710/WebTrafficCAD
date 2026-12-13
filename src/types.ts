@@ -55,6 +55,9 @@ export interface BaseElement {
 export interface LineElement extends BaseElement {
   /** 實體分隔帶與人行道分開計量。 */
   separator?: boolean;
+  /** 範本的獨立等候區，與一般人行道、實體分隔帶分開處理。 */
+  landing?: boolean;
+  landingCut?: { clearance:number; sourceKeys:string[]; sources:string[]; previous:Point2D[] };
   walkSource?: {lineId:string; side:1|-1; depth:number; clearance:number; sources:string[]};
   type: 'guideline' | 'yellow_double' | 'white_double' | 'white_dashed' | 'yellow_dashed' | 'white_solid' | 'crossing_dashed' | 'stop_line' | 'yield_line' | 'Sidewalk' | 'reversible_lane' | 'red_solid' | 'yellow_solid';
   p1?: Point2D;

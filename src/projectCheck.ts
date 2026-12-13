@@ -41,6 +41,12 @@ export function projectError(data: any): string {
         return bad + '的節點不足。';
     }
     if (el.type === 'three_center_curve' && ![el.R1,el.R2,el.R3].every(positive)) return bad + '的曲線半徑無效。';
+    const cut=el.landingCut;
+    if (el.landing != null && (typeof el.landing!=='boolean' || el.type!=='Sidewalk' || el.separator || el.walkSource))
+      return bad+'的等候區資料無效。';
+    if (cut!=null && (!el.landing || !polygon(cut.previous) || !Number.isFinite(cut.clearance) || cut.clearance<0 ||
+        !strings(cut.sources) || !strings(cut.sourceKeys) || cut.sources.length!==cut.sourceKeys.length))
+      return bad+'的等候區裁切紀錄不完整。';
     const walk=el.walkSource;
     if (walk != null && (el.type!=='Sidewalk' || typeof walk.lineId!=='string' || ![1,-1].includes(walk.side) ||
         !positive(walk.depth) || !Number.isFinite(walk.clearance) || walk.clearance<0 || !strings(walk.sources)))

@@ -15,8 +15,9 @@ export function omittedSources(design: RefugeDesign, active: ResultEntry[]) {
   return design.sources.filter((_,i) => !design.sourceKeys || !keys.has(design.sourceKeys[i]));
 }
 
+type SourceInfo = { key:string; path:{name:string}; result:{vehicle:{name:string}} };
 export function refugeDesign(boundary: Point2D[], clearance: number, radius: number,
-    entries: ResultEntry[], active: ResultEntry[], original?: RefugeDesign): RefugeDesign {
+    entries: SourceInfo[], active: SourceInfo[], original?: RefugeDesign): RefugeDesign {
   const excluded = new Set(original?.excludedKeys);
   for (const e of entries) excluded.add(e.key);
   for (const e of active) excluded.delete(e.key);
