@@ -10,7 +10,19 @@ npm run dev      # http://localhost:3000/WebTrafficCAD/
 npm test         # 幾何、DXF、數量計算單元測試
 npm run lint     # TypeScript 型別檢查
 npm run build    # 產出 dist/（部署到 GitHub Pages）
+npx playwright install chromium  # 首次執行瀏覽器測試前安裝
+npm run test:e2e # 建置並啟動本機預覽，執行 Chromium 操作測試
 ```
+
+瀏覽器測試使用本機 4198 埠和獨立的測試資料。若已有 Chromium，可設定環境變數 `CHROMIUM_PATH` 為瀏覽器執行檔路徑，免另行安裝。測試失敗時可用 `npx playwright show-trace <trace.zip 路徑>` 檢查操作紀錄。
+
+## 儲存與還原
+
+停止編輯約 1.5 秒後自動暫存。「已自動暫存」表示瀏覽器已完成寫入。使用「檔案 → 儲存專案」可下載 JSON，供備份及跨裝置使用。
+
+開啟頁面時會比較 IndexedDB 和 localStorage 兩份紀錄，提示還原較新的有效版本。若備援空間放不下底圖，系統會嘗試先保留圖面與方案，並提示下載完整專案。出現暫存警示時，請在離開前按「下載完整 JSON」。
+
+## 路口設計
 
 在空白畫布點「＋ 設計十字路口」，或從「檔案 → 設計十字路口」開啟即時預覽。預設雙向各 2 車道，取消勾選「東西向與南北向使用相同尺寸」即可分別設定兩條道路。可選擇是否建立機車停等區、指向線與範本標題。建立後各物件可獨立編輯。已有圖面時，預設保留原圖，將新路口排在右側並選取新增物件，方便整組移動。預覽中的灰色代表既有 CAD 物件（含隱藏圖層）。若選「取代原圖」，需再次確認。兩種操作都可用 Ctrl+Z 復原。
 

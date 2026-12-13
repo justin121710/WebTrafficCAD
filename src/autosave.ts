@@ -1,7 +1,4 @@
-/**
- * 自動儲存：將專案快照存入瀏覽器 IndexedDB（容量足以存放底圖），
- * 不支援 IndexedDB 時退回 localStorage（不含底圖）。
- */
+/** 優先使用 IndexedDB，寫入失敗時以 localStorage 備援。 */
 const DB_NAME = 'webtrafficcad';
 const STORE = 'autosave';
 const KEY = 'current';
@@ -10,7 +7,9 @@ const LS_KEY = 'webtrafficcad.autosave';
 export interface AutosaveRecord {
   savedAt: string;
   project: any;
+  omittedBackground?: boolean;
 }
+export type SaveResult = 'saved' | 'partial' | 'failed';
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -22,65 +21,83 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-/** 自動暫存；回傳是否成功（IndexedDB 失敗時改存 localStorage，兩者都失敗才回傳 false） */
-export async function saveAutosave(project: any): Promise<boolean> {
-  const record: AutosaveRecord = { savedAt: new Date().toISOString(), project };
+async function writeDb(record: AutosaveRecord | null) {
+  const db = await openDb();
   try {
-    const db = await openDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).put(record, KEY);
+      const store = tx.objectStore(STORE);
+      if (record) store.put(record, KEY);
+      else store.delete(KEY);
       tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
       tx.onerror = () => reject(tx.error);
     });
+  } finally {
     db.close();
-    return true;
+  }
+}
+
+export async function saveAutosave(project: any): Promise<SaveResult> {
+  const record: AutosaveRecord = { savedAt: new Date().toISOString(), project };
+  try {
+    await writeDb(record);
+    return 'saved';
   } catch {
     try {
-      const slim = { ...record, project: { ...project, bgImage: null } };
-      localStorage.setItem(LS_KEY, JSON.stringify(slim));
-      return true;
+      localStorage.setItem(LS_KEY, JSON.stringify(record));
+      return 'saved';
     } catch {
-      // 儲存空間不足或被封鎖：由呼叫端提示使用者另存專案檔
-      return false;
+      if (!project.bgImage) return 'failed';
+      try {
+        const slim = { ...record, omittedBackground: true, project: { ...project, bgImage: null } };
+        localStorage.setItem(LS_KEY, JSON.stringify(slim));
+        return 'partial';
+      } catch {
+        return 'failed';
+      }
     }
   }
 }
 
+export function latestAutosave(...records: unknown[]): AutosaveRecord | null {
+  let newest: AutosaveRecord | null = null;
+  for (const candidate of records) {
+    const rec = candidate as AutosaveRecord | null;
+    if (!Array.isArray(rec?.project?.cad?.elements) || typeof rec?.savedAt !== 'string' ||
+        !Number.isFinite(Date.parse(rec.savedAt))) continue;
+    if (!newest || Date.parse(rec.savedAt) > Date.parse(newest.savedAt)) newest = rec;
+  }
+  return newest;
+}
+
 export async function loadAutosave(): Promise<AutosaveRecord | null> {
+  let primary: AutosaveRecord | null = null;
   try {
     const db = await openDb();
-    const rec = await new Promise<AutosaveRecord | null>((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readonly');
-      const req = tx.objectStore(STORE).get(KEY);
-      req.onsuccess = () => resolve(req.result ?? null);
-      req.onerror = () => reject(req.error);
-    });
-    db.close();
-    if (rec) return rec;
+    try {
+      primary = await new Promise<AutosaveRecord | null>((resolve, reject) => {
+        const tx = db.transaction(STORE, 'readonly');
+        const req = tx.objectStore(STORE).get(KEY);
+        req.onsuccess = () => resolve(req.result ?? null);
+        req.onerror = () => reject(req.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
   } catch {
-    // 改用 localStorage
+    // IndexedDB 可能被瀏覽器停用。
   }
   try {
     const raw = localStorage.getItem(LS_KEY);
-    return raw ? JSON.parse(raw) : null;
+    return latestAutosave(primary, raw && JSON.parse(raw));
   } catch {
-    return null;
+    return latestAutosave(primary);
   }
 }
 
 export async function clearAutosave(): Promise<void> {
-  try {
-    const db = await openDb();
-    await new Promise<void>(resolve => {
-      const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).delete(KEY);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
-    db.close();
-  } catch {
-    // ignore
-  }
-  try { localStorage.removeItem(LS_KEY); } catch { /* ignore */ }
+  try { await writeDb(null); } catch { /* 瀏覽器可能封鎖 IndexedDB */ }
+  try { localStorage.removeItem(LS_KEY); } catch { /* 瀏覽器可能封鎖 localStorage */ }
 }

@@ -37,7 +37,7 @@ import { renderElementsToPng } from './exportPng';
 import { computeQuantities, layerKeyOf, MARKING_NAMES } from './markings';
 import { readPresets, type IntersectionPreset } from './intersectionPresets';
 import { IntersectionDesigner } from './ui/IntersectionDesigner';
-import { saveAutosave, loadAutosave, clearAutosave } from './autosave';
+import { saveAutosave, loadAutosave, clearAutosave, type AutosaveRecord, type SaveResult } from './autosave';
 import { TOOL_CATEGORIES, ALL_TOOLS } from './ui/toolCatalog';
 import { MenuBar, MenuDef, MenuItem, RibbonTabs, Ribbon, RibbonGroup, RibbonBigButton, RibbonButton, RibbonCheck, RibbonField, fieldStyle, StatusBar, StatusToggle } from './ui/Drafting';
 import { LayerPanel, ExportLayerPicker, QuantityPanel, ArrowTypeBar, ConfirmDialog, AutosaveBanner, Toggle } from './ui/Panels';
@@ -164,10 +164,10 @@ export default function App() {
   const [hiddenLayers, setHiddenLayers] = useState<string[]>([]);
   const [snapToIntersection, setSnapToIntersection] = useState<boolean>(true);
   const [confirmDialog, setConfirmDialog] = useState<{ title: string; message: string; confirmLabel: string; onConfirm: () => void } | null>(null);
-  const [autosaveOffer, setAutosaveOffer] = useState<{ savedAt: string; project: any } | null>(null);
+  const [autosaveOffer, setAutosaveOffer] = useState<AutosaveRecord | null>(null);
   const [isDirty, setIsDirty] = useState<boolean>(false);
-  const [autosaveFailed, setAutosaveFailed] = useState<boolean>(false);
-  const autosaveReadyRef = useRef<boolean>(false);
+  const [saveState, setSaveState] = useState<SaveResult | 'idle' | 'pending'>('idle');
+  const [autosaveReady, setAutosaveReady] = useState(false);
   // 載入專案後的第一次內容變更不算「未存檔」
   const skipDirtyRef = useRef<boolean>(false);
   const projectFileBase = () => `${(projectName || 'WebTrafficCAD').replace(/[\\/:*?"<>|]/g, '_')}_${new Date().toISOString().slice(0, 10)}`;
@@ -754,42 +754,58 @@ export default function App() {
   });
 
   // ---------- 自動儲存 ----------
-  // 啟動時檢查是否有上次未存檔的自動儲存
+  // 啟動時先讀取舊紀錄，避免空白畫布覆蓋尚未還原的專案。
   useEffect(() => {
+    let active = true;
     loadAutosave().then(rec => {
+      if (!active) return;
       const simPaths = rec?.project?.simulation?.paths?.length ?? rec?.project?.simulation?.simLockedPaths?.length ?? 0;
-      if (rec && rec.project && Array.isArray(rec.project?.cad?.elements) && (rec.project.cad.elements.length > 0 || simPaths > 0 || readPresets(rec.project.cad.intersectionPresets).length > 0)) {
-        setAutosaveOffer(rec);
-      }
-      autosaveReadyRef.current = true;
+      if (rec && (rec.project.cad.elements.length || rec.project.bgImage || simPaths ||
+          readPresets(rec.project.cad.intersectionPresets).length)) setAutosaveOffer(rec);
+      setAutosaveReady(true);
     });
+    return () => { active = false; };
   }, []);
 
-  // 內容變更後 1.5 秒自動儲存，並標記為「尚未存檔」
+  const revision = useMemo(() => ({}), [elements, bgImage, simDocVersion, projectName, hiddenLayers, presets, exportOptions]);
+  const previousRevision = useRef(revision);
+  const hasEdits = useRef(false);
   useEffect(() => {
-    if (!autosaveReadyRef.current || autosaveOffer) return;
-    if (skipDirtyRef.current) skipDirtyRef.current = false;
-    else setIsDirty(true);
-    const t = setTimeout(() => {
-      saveAutosave(buildProjectData()).then(ok => setAutosaveFailed(!ok));
+    if (revision !== previousRevision.current) {
+      previousRevision.current = revision;
+      hasEdits.current = true;
+      if (skipDirtyRef.current) skipDirtyRef.current = false;
+      else setIsDirty(true);
+      setSaveState('pending');
+    }
+    if (!hasEdits.current || !autosaveReady || autosaveOffer) return;
+    let active = true;
+    const t = setTimeout(async () => {
+      try {
+        const status = await saveAutosave(buildProjectData());
+        if (active) setSaveState(status);
+      } catch {
+        if (active) setSaveState('failed');
+      }
     }, 1500);
-    return () => clearTimeout(t);
-  }, [elements, bgImage, simDocVersion, projectName, hiddenLayers, presets]);
+    return () => { active = false; clearTimeout(t); };
+  }, [revision, autosaveReady, autosaveOffer]);
 
   // 有未存檔的變更時，關閉或重新整理頁面前提醒
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!isDirty || (elements.length === 0 && presets.length === 0 && simStore.doc.paths.length === 0)) return;
+      if (!isDirty || (!bgImage && elements.length === 0 && presets.length === 0 && simStore.doc.paths.length === 0)) return;
       e.preventDefault();
       e.returnValue = '';
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [isDirty, elements.length, presets.length]);
+  }, [isDirty, elements.length, presets.length, bgImage]);
 
   const handleRestoreAutosave = () => {
     if (autosaveOffer && applyProjectData(autosaveOffer.project)) {
-      showToast('已還原上次自動儲存的內容。', 'success');
+      setIsDirty(true);
+      showToast(autosaveOffer.omittedBackground ? '已還原圖面。暫存不含底圖，請重新載入底圖。' : '已還原上次自動儲存的內容。', 'success');
     }
     setAutosaveOffer(null);
   };
@@ -1155,6 +1171,12 @@ export default function App() {
       ))}
     </div>
   );
+  const saveWarning = saveState === 'failed' || saveState === 'partial';
+  const saveLabel = autosaveOffer ? '等待還原選擇'
+    : saveState === 'failed' ? '自動暫存失敗'
+    : saveState === 'partial' ? '暫存不含底圖'
+    : !isDirty ? '已儲存'
+    : saveState === 'saved' ? '已自動暫存' : '正在暫存…';
   const menuRight = (
     <>
       <input
@@ -1166,9 +1188,9 @@ export default function App() {
         title="圖名（用於匯出檔名與圖框）"
         aria-label="圖名"
       />
-      <span className="text-[11px] hidden lg:inline whitespace-nowrap ml-1" style={{ color: autosaveFailed ? '#f87171' : 'var(--ui-muted)' }}
-        title={autosaveFailed ? '瀏覽器儲存空間不足或被封鎖，請立即另存專案檔' : isDirty ? '已自動暫存於瀏覽器，建議另存專案檔' : '已儲存'}>
-        ·　{autosaveFailed ? '自動暫存失敗' : isDirty ? '已自動暫存' : '已儲存'}
+      <span id="save-status" className="text-[11px] hidden lg:inline whitespace-nowrap ml-1" style={{ color: saveWarning ? '#f87171' : 'var(--ui-muted)' }}
+        title={saveWarning ? '請立即另存專案 JSON 以保存完整內容' : isDirty ? '建議另存專案 JSON' : saveLabel}>
+        ·　{saveLabel}
       </span>
       {modeSwitch}
     </>
@@ -1420,6 +1442,13 @@ export default function App() {
       <MenuBar logoSrc={logoUrl} menus={menus} right={menuRight} />
       <RibbonTabs tabs={[['draw', '繪圖'], ['view', '檢視'], ['output', '輸出']]} value={ribbonTab} onChange={k => setRibbonTab(k as any)} />
       <Ribbon>{ribbonTab === 'draw' ? drawRibbon : ribbonTab === 'view' ? viewRibbon : outputRibbon}</Ribbon>
+      {saveWarning && !autosaveOffer && (
+        <div role="alert" id="save-warning" className="flex items-center justify-center gap-3 px-3 py-1.5 bg-amber-950 text-amber-100 border-b border-amber-600/40">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{saveState === 'partial' ? '暫存空間不足，備份未包含底圖。' : '無法自動暫存，請在離開前下載專案。'}</span>
+          <button onClick={handleSaveProject} className="shrink-0 rounded bg-amber-200 text-amber-950 px-3 py-1 font-semibold">下載完整 JSON</button>
+        </div>
+      )}
       <div className="flex flex-1 min-h-0 relative">
         <div className="flex-1 min-w-0 h-full relative flex">
           {canvasAreaEl}

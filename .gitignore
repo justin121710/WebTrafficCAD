@@ -8,3 +8,6 @@ coverage/
 !.env.example
 .antigravity/
 
+
+test-results/
+playwright-report/
