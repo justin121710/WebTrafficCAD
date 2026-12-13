@@ -25,10 +25,10 @@ export interface DutchOptions {
 export const dutchCases: { name:string; description:string; options:DutchOptions }[] = [
   { name:'主次道路', description:'東、西進口增設左轉車道。', options:
     { east:1,north:1,lane:3.1,median:2.5,track:2.4,setback:5,radius:5,walk:3.5,
-      bikeRadius:5,left:[true,false,true,false],frontage:4.5,pocket:3,storage:24,taper:24 } },
+      bikeRadius:6.1,left:[true,false,true,false],frontage:4.5,pocket:3,storage:24,taper:24 } },
   { name:'緊湊路口', description:'雙向各一車道，縮短行人一次穿越的距離。', options:
     { east:1,north:1,lane:3,median:0,track:2.2,setback:3.5,radius:4,walk:3,
-      bikeRadius:4,left:[false,false,false,false],frontage:4.5,pocket:3,storage:18,taper:20 } },
+      bikeRadius:6.1,left:[false,false,false,false],frontage:4.5,pocket:3,storage:18,taper:20 } },
 ];
 
 export const approaches = ['東','北','西','南'];
@@ -37,7 +37,7 @@ export const dutchFields: [Exclude<keyof DutchOptions,'left'>,string,number,numb
   ['lane','直行車道寬 (m)',2.5,4.5],['median','最小中央分隔寬 (m)',0,5],
   ['track','單向自行車道寬 (m)',1.5,4],['setback','自行車穿越退縮 (m)',2,8],
   ['radius','轉角島內弧半徑 (m)',2,12],['walk','行穿線寬 (m)',2,6],
-  ['bikeRadius','自行車轉彎半徑 (m)',2,8],['frontage','建築線外距 (m)',0,15],
+  ['bikeRadius','自行車轉彎半徑 (m)',2,14],['frontage','建築線外距 (m)',0,15],
   ['pocket','左轉車道寬 (m)',2.5,4.5],
   ['storage','儲車長度 (m)',8,150],['taper','漸變段長 (m)',8,120],
 ];
@@ -63,6 +63,25 @@ function cornerShape(o: DutchOptions): Pt[] {
   arc(R,R,R,-Math.PI/2-angle,-Math.PI+angle);
   if (R < reach-0.001) pts.push({x:0,y:reach});
   return pts;
+}
+
+// The minimum radius of the usual quarter-circle cubic occurs *between*
+// the endpoints. Evaluate |P'|^3 / |P' × P''| on the unit curve once.
+const handleRatio=4/3*Math.tan(Math.PI/8);
+const unitMinimum=Math.min(...Array.from({length:2049},(_,i)=>{
+  const t=i/2048,u=1-t,k=handleRatio;
+  const dx=3*(u*u*k+2*u*t*(1-k)),dy=3*(2*u*t*(1-k)+t*t*k);
+  const ddx=6*(u*(1-2*k)-t*(1-k)),ddy=6*(u*(1-k)+t*(2*k-1));
+  return Math.hypot(dx,dy)**3/Math.abs(dx*ddy-dy*ddx);
+}));
+
+export function cycleGeometry(o:DutchOptions) {
+  // Cubic lateral shift with linear x. Peak curvature 6Δ/L² at both ends.
+  const shift=o.setback-1.2;
+  const length=Math.max(17,Math.sqrt(6*shift*12));
+  const minimum=o.bikeRadius*unitMinimum;
+  return {length,minimum,inside:minimum-o.track/2,outside:minimum+o.track/2,
+    shiftRadius:length**2/(6*shift)};
 }
 
 /** 範本座標中的四條街廓折線。x,y 是街角兩個分量的絕對值，endX、endY 固定圖面端點。 */
@@ -152,7 +171,7 @@ export function dutchPlan(o:DutchOptions,frame?:BlockFrame) {
     for (const x of [near,outer]) segment('crossing_dashed',pt(x,-h),pt(x,h));
     const local = (x:number,y:number) => pt(v+x,h+y);
     const turn = cycle([local(a+r,a),local(a,a+r)]);
-    const handle = 4/3*Math.tan(Math.PI/8)*r;
+    const handle = handleRatio*r;
     turn.cpRight[0]=local(a+r-handle,a);
     turn.cpLeft[1]=local(a,a+r-handle);
     // 以實際偏移邊線作為共用鋪面的邊界，直行、右彎及銜接面均只計一次。
@@ -200,11 +219,12 @@ export function dutchPlan(o:DutchOptions,frame?:BlockFrame) {
       n===1 ? 'straight' : i===0 ? 'straight_left' : i===n-1 ? 'straight_right' : 'straight');
 
     for (const side of [-1,1]) {
-      const start = Math.max(stop+1,tangent+1), end = start+17;
+      const shift=cycleGeometry(o).length;
+      const start = Math.max(stop+1,tangent+1), end = start+shift;
       const y1 = side*(h+a), y2 = side*(h+1.2+w/2);
       const path = cycle([pt(tangent,y1),pt(start,y1),pt(end,y2),pt(far,y2)]);
-      path.cpRight[1]=pt(start+17/3,y1);
-      path.cpLeft[2]=pt(end-17/3,y2);
+      path.cpRight[1]=pt(start+shift/3,y1);
+      path.cpLeft[2]=pt(end-shift/3,y2);
       const inside = getPathOffsetCurves(path.points,path.cpLeft,path.cpRight,-side*(w/2+0.18),24);
       const pad = (x:number,d:number) => pt(x,side*(h+d));
       // 穿越線端點留出人行等候區，分隔帶不橫斷行人路徑。
@@ -234,7 +254,8 @@ export function dutchPlan(o:DutchOptions,frame?:BlockFrame) {
 
 // 用四面示意建築線和四條停止線界定路口，教學起始圖不設任何實體島頭。
 export function wholeJunctionPlan() {
-  const base=dutchCases[0].options,frame=blockFrame(base);
+  // Keep the original 12-path teaching exercise reproducible across versions.
+  const base={...dutchCases[0].options,bikeRadius:5},frame=blockFrame(base);
   const items=dutchPlan({...base,setback:6.5},frame).filter(e=>e.type!=='island'||!e.refuge);
   const stops=items.filter((e):e is LineElement=>e.type==='stop_line').flatMap(e=>e.points!);
   const x=Math.max(...stops.map(p=>p.x)), y=Math.max(...stops.map(p=>p.y)),a=frame.x,b=frame.y;

@@ -1,3 +1,4 @@
+import { PassingCheck } from './PassingCheck';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X, Footprints } from 'lucide-react';
 import { frontagePoints, reservedSurfaces, streetDifference, streetTypes, type StreetBrief, type WalkResult } from '../street';
@@ -89,6 +90,7 @@ export function StreetDesigner({elements,entries,selected,hidden,brief,onBrief,o
         </div>
         <p className="text-slate-300">請依地籍與測量資料沿街廓依序取點。荷式範本會另建路口，示意建築線須以實測校正。檢查自行車連續性、轉彎視距和左轉排隊長度。</p>
         <h3 className="text-sm font-bold">03　以設計車種檢查各流向</h3>
+        <PassingCheck value={brief.section} save={section=>onBrief({...brief,section})} active={active}/>
         <button className={button} onClick={()=>onAction('sim')}>開啟車輛軌跡模擬</button>
         <div className="max-h-40 overflow-auto space-y-1">{entries.map(e=><label key={e.key} className="flex items-center gap-2 break-all">
           <input type="checkbox" className="accent-teal-300" checked={!excluded.includes(e.key)} onChange={event=>{

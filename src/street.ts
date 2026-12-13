@@ -1,3 +1,4 @@
+import {validSection,type CrossSection} from "./passing";
 import type {SpaceSettings} from './junctionSpace';
 import {validRule,type WaitingRule} from './waiting';
 import * as clipping from 'polygon-clipping';
@@ -17,9 +18,9 @@ export const streetTypes = [
   ['GOW30 · 聯絡兼出入','核對沿街衝突、減速設施和自行車連續性，勿僅依速限推定可混流。'],
   ['GOW50 · 區域聯絡','檢查分隔設施、側街優先順序、轉向視距與穿越等候空間。'],
 ];
-export interface StreetBrief { role:number; notes:string; space?:SpaceSettings; waiting?:WaitingRule }
+export interface StreetBrief { role:number; notes:string; section?:CrossSection; space?:SpaceSettings; waiting?:WaitingRule }
 export function readStreetBrief(value?:StreetBrief):StreetBrief {
-  return {...(value?.space?{space:value.space}:{}),...(validRule(value?.waiting) ? {waiting:value.waiting} : {}),role:value && Number.isInteger(value.role) && streetTypes[value.role] ? value.role : 0,
+  return {...(validSection(value?.section)?{section:value.section}:{}),...(value?.space?{space:value.space}:{}),...(validRule(value?.waiting) ? {waiting:value.waiting} : {}),role:value && Number.isInteger(value.role) && streetTypes[value.role] ? value.role : 0,
     notes:typeof value?.notes==='string' ? value.notes.slice(0,2000) : ''};
 }
 

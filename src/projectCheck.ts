@@ -1,3 +1,4 @@
+import {validSection} from "./passing";
 import {validRule} from './waiting';
 import type { Point2D } from './types';
 
@@ -28,6 +29,7 @@ const paths = new Set(['guideline','yellow_double','white_double','white_dashed'
 // 驗證後才替換文件、清除復原堆疊或覆蓋自動暫存。舊線段仍支援 p1、p2。
 export function projectError(data: any): string {
   if (!Array.isArray(data?.cad?.elements)) return '找不到 CAD 圖面資料。';
+  if (data.cad.streetBrief?.section!=null && !validSection(data.cad.streetBrief.section)) return '會車斷面尺寸無效。';
   if (data.cad.streetBrief?.waiting!=null && !validRule(data.cad.streetBrief.waiting)) return '等候空間的試放條件無效。';
   const space=data.cad.streetBrief?.space;
   if (space!=null && (!polygon(space.boundary) || !strings(space.built) ||

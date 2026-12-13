@@ -12,7 +12,7 @@
  */
 import { Primitive } from '../markings';
 import { DRAFT_ID, SimStore, ResultEntry } from './store';
-import { bodyOutline, expandConvex, trailerOutlines, unionPolygons } from './analysis';
+import { bodyOutline, expandConvex, trailerOutlines, envelopeRings } from './analysis';
 import { outlineService } from './outlines';
 import { PATH_COLORS } from './model';
 
@@ -58,7 +58,7 @@ export function getSimulationPrimitives(store: SimStore, opts: SimExportOptions)
     const aci = aciFor(css);
     const vehLayer = layerSafe(r.vehicle.category === 'custom' ? `CUSTOM-${r.vehicle.id.slice(-6)}` : r.vehicle.id.replace(/^aashto-/, ''));
     if (opts.buffer && settings.bufferM > 0) {
-      const rings = unionPolygons(r.hulls.map(h => expandConvex(h.pts, settings.bufferM)));
+      const rings = envelopeRings(r.hulls.map(h => expandConvex(h.pts, settings.bufferM)));
       rings.forEach(poly => poly.forEach(ring => prims.push({ kind: 'line', pts: ring, closed: true, width: 0, minPx: 1, dashPx: [5, 4], color: 'guide', css, aci, layer: 'SIM-BUFFER' })));
     }
     if (opts.swept) {

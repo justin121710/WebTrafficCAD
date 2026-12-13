@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import {buildStudy,aerialOptions,studyPlan,studyVehicles,type StudyResult} from '../fieldStudy';
 import { Bike, X } from 'lucide-react';
-import { blockFrame,blockGaps,type BlockFrame,approaches, dutchCases, dutchError, dutchFields, dutchMetrics, dutchPlan, type DutchOptions } from '../dutch';
+import { cycleGeometry,blockFrame,blockGaps,type BlockFrame,approaches, dutchCases, dutchError, dutchFields, dutchMetrics, dutchPlan, type DutchOptions } from '../dutch';
 import { besideDrawing, drawingShapes, placeDrawing } from '../placement';
 import { primitivesBounds } from '../markings';
 import { renderPrimitives } from '../renderPrimitives';
@@ -9,7 +10,7 @@ import type { CadElement } from '../types';
 const n = (v:number) => String(+v.toFixed(2));
 const button = 'rounded border border-white/15 px-3 py-2 hover:bg-white/5 aria-pressed:text-teal-100 aria-pressed:border-teal-300/60 aria-pressed:bg-teal-500/10';
 
-function StreetPlan({ plan, detail }: { plan: CadElement[]; detail:boolean }) {
+function StreetPlan({ plan, detail, stage }: { plan: CadElement[]; detail:boolean; stage:number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const ctx = ref.current!.getContext('2d')!;
@@ -20,36 +21,89 @@ function StreetPlan({ plan, detail }: { plan: CadElement[]; detail:boolean }) {
     const zoom = 940 / (detail ? Math.max(center.maxX-center.minX,center.maxY-center.minY)+21 : range);
     ctx.fillStyle = '#121820';
     ctx.fillRect(0,0,1000,1000);
-    renderPrimitives(ctx,shapes,{ zoom,w2s:(x,y) => ({x:500+x*zoom,y:500-y*zoom}) });
+    const layers=stage===1?plan.filter(e=>e.type==='BuildingLine'):stage===2?
+      plan.filter(e=>e.type!=='bicycle_lane'&&e.type!=='crossing_dashed'&&e.type!=='Sidewalk'):plan;
+    renderPrimitives(ctx,drawingShapes(layers),{ zoom,w2s:(x,y) => ({x:500+x*zoom,y:500-y*zoom}) });
+    // Preview the actual cubic centre lines separately from the shared red pavement.
+    ctx.save();
+    ctx.translate(500,500);
+    ctx.scale(zoom,-zoom);
+    ctx.strokeStyle='#ffeed1';
+    ctx.setLineDash([0.65,0.42]);
+    ctx.lineWidth=0.115;
+    for(const el of layers) if(el.type==='bicycle_lane'&&!el.junction){
+      ctx.beginPath();
+      ctx.moveTo(el.points[0].x,el.points[0].y);
+      for(let i=1;i<el.points.length;i++){
+        const p=el.points[i],c=el.cpRight[i-1],d=el.cpLeft[i];
+        ctx.bezierCurveTo(c.x,c.y,d.x,d.y,p.x,p.y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
     ctx.fillStyle = '#121820';
     ctx.fillRect(12,920,200,80);
     ctx.fillStyle = '#dde8ee';
     ctx.font = '24px sans-serif';
     ctx.fillText('5 m',28,960);
     ctx.fillRect(28,976,5*zoom,4);
-  }, [plan,detail]);
+  }, [plan,detail,stage]);
   return <canvas width={1000} height={1000} ref={ref} className="w-full rounded max-h-[55dvh] object-contain bg-[#121820]" aria-label="荷式保護路口平面圖"/>;
 }
 
-export function DutchDesigner({ elements, onApply, onClose }: {
-  elements:CadElement[]; onApply:(items:CadElement[])=>void; onClose:()=>void;
+export function DutchDesigner({ elements, onApply, onClose, onStudy }: {
+  elements:CadElement[]; onApply:(items:CadElement[])=>void; onClose:()=>void; onStudy?:(study:StudyResult,o:DutchOptions)=>void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [o,change] = useState<DutchOptions>(dutchCases[0].options);
   const [frame,fixFrame]=useState<BlockFrame>();
+  const [stage,step]=useState(0);
+  const [vehicleIds,vehicles]=useState(studyVehicles);
+  const [busy,working]=useState(false);
+  const [failure,fail]=useState('');
+  const worker=useRef<Worker|null>(null);
+  const fallback=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+  useEffect(()=>()=>{worker.current?.terminate();clearTimeout(fallback.current);},[]);
   const [detail,setDetail] = useState(true);
   useEffect(() => {
     const el = ref.current!;
     el.showModal();
     return () => el.close();
   },[]);
-  const error = dutchError(o,frame);
+  const error = dutchError(o,frame) || (stage&&!frame&&o.frontage===0?'空照推演需要建築線，請輸入外距。':'');
+  const curve=cycleGeometry(o);
   const gaps=frame && blockGaps(o,frame);
-  const plan = useMemo(() => error ? [] : dutchPlan(o,frame),[o,error,frame]);
+  const plan = useMemo(() => error ? [] : stage ? studyPlan(o,frame).items : dutchPlan(o,frame),[o,error,frame,stage]);
   const metrics = error ? null : dutchMetrics(o);
   const existing = useMemo(() => drawingShapes(elements),[elements]);
   function apply() {
     if (error) return;
+    if(stage&&onStudy){
+      if(stage<3){step(stage+1);return;}
+      if (!vehicleIds.length||busy) return;
+      fail('');working(true);
+      const request={o,frame,vehicleIds};
+      const retry=()=>{
+        worker.current?.terminate();
+        fallback.current=setTimeout(()=>{
+          try {onStudy(buildStudy(request),o);}
+          catch(err) {fail(err instanceof Error?err.message:'請檢查路口尺寸。');}
+          finally {working(false);}
+        },80);
+      };
+      try {
+        const w=new Worker(new URL('../fieldStudy.worker.ts',import.meta.url),{type:'module'});
+        worker.current=w;
+        w.onmessage=({data})=>{
+          w.terminate();working(false);
+          if(data.error) fail(data.error);
+          else onStudy(data,o);
+        };
+        w.onerror=e=>{e.preventDefault();retry();};
+        w.postMessage(request);
+      } catch {retry();}
+      return;
+    }
     onApply(existing.length ? placeDrawing(plan,besideDrawing(existing,plan),0) : plan);
   }
   return <dialog ref={ref} aria-labelledby="dutch-heading" onCancel={onClose} onKeyDown={e=>e.stopPropagation()}
@@ -61,10 +115,24 @@ export function DutchDesigner({ elements, onApply, onClose }: {
       <button onClick={onClose} className="ml-auto p-1" aria-label="關閉荷式路口"><X size={18}/></button>
     </header>
     <div className="grid md:grid-cols-[1fr_1.15fr] gap-5 p-4 min-h-0 overflow-auto">
-      <section className="space-y-3 min-w-0">
+      <fieldset disabled={busy} className="space-y-3 min-w-0">
+        {onStudy&&<div className="bg-teal-950/50 border border-teal-300/30 rounded-lg p-3 space-y-2">
+          <button id="aerial-start" className={button+' w-full text-left'} aria-pressed={!!stage} onClick={()=>{
+            change(aerialOptions);fixFrame(blockFrame(aerialOptions));step(1);setDetail(false);fail('');vehicles(studyVehicles);
+          }}>空照推演　／　建築線 → 車道 → 三車種掃掠</button>
+          {stage>0&&<>
+            <div className="flex flex-wrap gap-1">{['街廓','左轉車道','自行車與車流'].map((t,i)=>
+              <button key={t} className={button} aria-pressed={stage===i+1} onClick={()=>step(i+1)}>{i+1}　{t}</button>)}</div>
+            <p className="text-slate-300">{stage===1?'以四個切角街廓開始。外距可解除固定後調整。':stage===2?'調整各進口、儲車長與漸變段，保留已固定的街廓。':'每個進口計入各車道直行、內側左轉、外側右轉。彎道前軸半徑左 12.2 m、右 12.8 m。'}</p>
+            {stage===3&&<div className="flex flex-wrap gap-3">{studyVehicles.map((id,i)=>
+              <label key={id}><input type="checkbox" checked={vehicleIds.includes(id)} className="accent-teal-300 mr-1" onChange={()=>
+                vehicles(studyVehicles.filter(v=>v===id?!vehicleIds.includes(v):vehicleIds.includes(v)))}/>{['小客車','公車','大貨車 SU-9'][i]}</label>)}</div>}
+          </>}
+        </div>}
+
         <div className="grid grid-cols-2 gap-2">
           {dutchCases.map(c=><button key={c.name} className={button+' text-left'} aria-label={c.name}
-            aria-pressed={dutchFields.every(([key])=>c.options[key]===o[key]) && c.options.left.every((v,i)=>v===o.left[i])} onClick={()=>change(c.options)}>
+            aria-pressed={dutchFields.every(([key])=>c.options[key]===o[key]) && c.options.left.every((v,i)=>v===o.left[i])} onClick={()=>{if(stage) fixFrame(undefined);step(0);fail('');change(c.options);}}>
             <strong className="block text-[14px] mb-1">{c.name}</strong>
             <span className="leading-relaxed text-slate-300">{c.description}</span>
           </button>)}
@@ -76,6 +144,12 @@ export function DutchDesigner({ elements, onApply, onClose }: {
               className="mt-1 w-full rounded border border-white/15 bg-black/25 px-2 py-1 text-sm font-mono invalid:border-red-400"/>
           </label>)}
         </div>
+        {!error&&<div className="bg-black/20 p-2 rounded space-y-2">
+          <div className="flex gap-2 items-center flex-wrap"><b>自行車設計速率</b>
+            {[6.1,12.2].map((r,i)=><button key={r} className={button} aria-pressed={o.bikeRadius===r} onClick={()=>change({...o,bikeRadius:r})}>{i?20:12} km/h</button>)}</div>
+          <p id="cycle-check" className={curve.minimum<6?'text-amber-200':'text-teal-200'}>中心線最小 R 約 {n(curve.minimum)} m　內緣約 {n(curve.inside)} m　外緣約 {n(curve.outside)} m</p>
+          <p>漸移段長 {n(curve.length)} m，最小 R 約 {n(curve.shiftRadius)} m。<a className="underline text-sky-200" href="https://www.crow.nl/actueel/fietsberaadnotitie-vernieuwde-inzichten-in-boogstralen-en-remafstanden/" target="_blank" rel="noreferrer">CROW 2025 研究建議</a> 12／20 km/h 分別採 6／12 m。{curve.minimum<6?'目前低於低速建議，請加大半徑。':'已預留貝茲曲率差。'}</p>
+        </div>}
         <div className="rounded-md border border-white/15 p-3 space-y-2">
           <label className="flex gap-2 items-center text-teal-200">
             <input type="checkbox" className="accent-teal-300" checked={!!frame} disabled={!frame && (o.frontage===0 || !!error)}
@@ -115,7 +189,7 @@ export function DutchDesigner({ elements, onApply, onClose }: {
               <td>{n(row.carriageway)} m</td><td>{n(row.island)} m</td><td className="text-teal-200">{n(row.singleStage)} m</td><td>{n(row.corridor)} m</td>
             </tr>)}</tbody>
           </table>
-          <p>每座轉角島約 <b className="text-teal-200">{n(metrics.cornerArea)} m²</b>　中央庇護島 {metrics.medians} 座</p>
+          {!stage?<p>每座轉角島約 <b className="text-teal-200">{n(metrics.cornerArea)} m²</b>　中央庇護島 {metrics.medians} 座</p>:<p>先留空所有島頭，完成掃掠後再選擇島形。</p>}
           <p className="text-slate-400">中央等候區在兩段行穿線之間，與自行車穿越帶另一側的島頭分開量測。單段只計機動車道。退縮由相交車道邊線量至自行車穿越帶近緣。</p>
         </div>}
         <details className="text-slate-300 leading-relaxed">
@@ -128,25 +202,25 @@ export function DutchDesigner({ elements, onApply, onClose }: {
             <a href="https://doi.org/10.1016/j.aap.2010.11.005" target="_blank" rel="noreferrer">Schepers 等，2011</a>
           </div>
         </details>
-      </section>
+      </fieldset>
       <section className="space-y-2 min-w-0 md:sticky md:top-0 md:self-start">
         <div className="flex gap-2 items-center">
           <b className="mr-auto">平面預覽</b>
           <button className={button} aria-pressed={detail} onClick={()=>setDetail(true)}>路口細部</button>
           <button className={button} aria-pressed={!detail} onClick={()=>setDetail(false)}>完整路段</button>
         </div>
-        {plan.length>0 ? <StreetPlan plan={plan} detail={detail}/> : <p className="grid min-h-32 place-items-center bg-black/20">請先調整左側尺寸。</p>}
+        {plan.length>0 ? <StreetPlan plan={plan} detail={detail} stage={stage}/> : <p className="grid min-h-32 place-items-center bg-black/20">請先調整左側尺寸。</p>}
         <div className="flex gap-x-3 gap-y-1 flex-wrap">
           <span className="text-[#ff988b]">■ 自行車動線</span><span className="text-cyan-200">□ 島體與建築線</span>
           <span className="text-[#abc9b6]">■ 分隔帶</span><span>▥ 行穿線與等候區</span>
         </div>
-        <p className="rounded bg-amber-900/20 text-amber-100 p-2.5 leading-relaxed">範本採示例尺寸及本工具標線。尚未套用車輛掃掠。請另核對車種、號誌、優先路權、視距及無障礙等候空間。紅色只表示自行車動線。</p>
+        <p className="rounded bg-amber-900/20 text-amber-100 p-2.5 leading-relaxed">白色虛線為騎乘線預覽。範本採示例尺寸及本工具標線。尚未套用車輛掃掠。請另核對車種、號誌、優先路權、視距及無障礙等候空間。紅色只表示自行車動線。</p>
       </section>
     </div>
     <footer className="flex flex-wrap gap-2 items-center justify-end px-4 py-2 border-t border-white/10">
-      <span className="mr-auto text-slate-300">{elements.length ? '保留原圖，於右側新增一組。' : '建築線為示意，請依實測修正後推算人行道。'}</span>
+      <span className="mr-auto text-slate-300">{failure?<b role="alert" className="text-amber-200">{failure}</b>:stage?'空照量讀示例。計算會依 0.30 m 淨距修整新等候區與分隔帶。':elements.length ? '保留原圖，於右側新增一組。' : '建築線為示意，請依實測修正後推算人行道。'}</span>
       <button className={button} onClick={onClose}>取消</button>
-      <button className="rounded px-4 py-2 font-bold bg-teal-200 text-slate-950 hover:bg-teal-100 disabled:opacity-35" disabled={!!error} onClick={apply}>建立荷式路口</button>
+      <button className="rounded px-4 py-2 font-bold bg-teal-200 text-slate-950 hover:bg-teal-100 disabled:opacity-35" disabled={!!error||busy||(stage===3&&!vehicleIds.length)} onClick={apply}>{busy?'檢查車流與鋪面…':stage===3?'推算全路口差集':stage===2?'配置自行車道':stage===1?'配置左轉車道':'建立荷式路口'}</button>
     </footer>
   </dialog>;
 }

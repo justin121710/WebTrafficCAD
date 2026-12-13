@@ -4,6 +4,7 @@
  * 掃掠範圍以「相鄰兩姿態車體外框的凸包」串接表示（略為保守、沒有縫隙），
  * 畫布繪製、淨距檢核都直接使用這組凸多邊形，外框聯集只在需要時（外框線、DXF）才計算。
  */
+import {grid} from '../clipGrid';
 import * as pcNs from 'polygon-clipping';
 import { Pt } from './model';
 import { Pose, TrailerPose, Trajectory, radiiFromSteer } from './kinematics';
@@ -481,6 +482,19 @@ function toPcPoly(pts: Pt[]): any {
 }
 
 /** 多個凸多邊形的聯集外框（回傳每個多邊形的環，第一個為外環） */
+export function envelopeRings(polys: Pt[][]): Pt[][][] {
+  const valid = polys.filter(p => p.length >= 3);
+  if (!valid.length) return [];
+  // Dense, nearly coincident vehicle hulls can stall a floating-point sweep
+  // during export. Use the same local integer grid as the junction solver.
+  if (valid.length>=48) {
+    try {return grid(valid[0][0]).union(valid);}
+    catch { /* Retry the existing polygon clipper for degenerate input. */ }
+  }
+  return unionPolygons(valid);
+}
+
+// Preserve double precision for exact-distance checks on the design boundary.
 export function unionPolygons(polys: Pt[][]): Pt[][][] {
   const valid = polys.filter(p => p.length >= 3);
   if (!valid.length) return [];

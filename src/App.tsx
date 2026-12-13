@@ -1778,7 +1778,16 @@ export default function App() {
             showToast('已建立人行道。請確認與出入口、行穿線及自行車道的銜接。','info');
           }
         }}/>}
-      {dutch && <DutchDesigner elements={elements} onClose={() => setDutch(false)} onApply={items => {
+      {dutch && <DutchDesigner elements={elements} onClose={() => setDutch(false)}
+        onStudy={!canDemo?undefined:({items,doc,boundary,trimmed},o)=>{
+          simStore.stop();simStore.load(doc);
+          setSimDocVersion(v=>v+1);setStartHidden(true);setDutch(false);setDrawer(false);
+          setElements(items);selectItems([]);setHiddenLayers([]);setFitRequest(n=>n+1);
+          setProjectName('荷蘭空照推演');
+          const settings={boundary,gap:0.3,radius:0.65,built:[],diameter:2.4};
+          setBrief({role:0,notes:`空照推演，正交近似。直行車道寬 ${o.lane} m、退縮 ${o.setback} m、自行車 R${o.bikeRadius} m。前軸左轉 R12.2、右轉 R12.8 m。依掃掠修整 ${trimmed} 處鋪面。需另核對視距、行穿線連通、車種與號誌。`,space:settings});
+          setSpace({data:auditInput(items,doc,simStore.getResults()),settings});
+        }} onApply={items => {
         applyIntersection(items,elements.length>0);
         setHiddenLayers(prev=>prev.filter(layer=>!items.some(el=>layerKeyOf(el)===layer)));
         setDutch(false);

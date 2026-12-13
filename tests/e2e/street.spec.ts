@@ -78,3 +78,25 @@ test('街道規劃串接建築線與車輛掃掠，反向須核對，建立後�
   await page.keyboard.press('Control+z');
   expect(await cad.elements()).toEqual(project.cad.elements);
 });
+
+test('窄橋試算可套用斷面、重開核對，未套用不改動車流',async({page,cad})=>{
+  await page.getByText('從建築線與車流推算人行道').click();
+  await cad.dialog.locator('summary').filter({hasText:'路寬與會車試算'}).click();
+  await expect(cad.dialog).toContainText('車行可用寬 3.00 m');
+  await expect(cad.dialog).toContainText('缺 2.60');
+  const opposing=cad.field('對向車輛外寬');
+  await opposing.fill('');
+  await expect(cad.button('套用斷面至專案')).toBeDisabled();
+  await opposing.fill('0.8');
+  await expect(cad.dialog).toContainText('缺 1.30');
+  await cad.button('套用斷面至專案').click();
+  await opposing.fill('1');
+  await cad.button('關閉街道規劃').click();
+  const project=await cad.project();
+  expect(project.cad.streetBrief.section.opposing).toBe(.8);
+  expect(project.simulation.paths).toHaveLength(0);
+  await cad.load(project);
+  await page.locator('#design-street').click();
+  await cad.dialog.locator('summary').filter({hasText:'路寬與會車試算'}).click();
+  await expect(opposing).toHaveValue('0.8');
+});

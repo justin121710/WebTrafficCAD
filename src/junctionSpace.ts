@@ -1,3 +1,4 @@
+import {grid} from './clipGrid';
 import Clip from 'clipper-lib';
 import type {CadElement,Point2D as Pt,IslandElement} from './types';
 import type {AuditInput} from './clearanceAudit';
@@ -30,40 +31,6 @@ export function sameOutline(a:Pt[],b:Pt[]) {
   if (a.length!==b.length) return false;
   const first=b.findIndex(p=>dist(a[0],p)<1e-6);
   return first>=0 && a.every((p,i)=>dist(p,b[(first+i)%b.length])<=1e-6);
-}
-
-// 在公尺座標的局部原點，以微米整數執行布林運算。所有輸入實心環均調整為同方向，
-// 避免重複掃掠在偶奇填充下互相抵消。結果使用多邊形樹保留所有內孔。
-function grid(origin:Pt) {
-  const scale=1e6;
-  const path=(pts:Pt[])=>pts.map(p=>({X:Math.round((p.x-origin.x)*scale),Y:Math.round((p.y-origin.y)*scale)}));
-  const open=(p:Clip.Path)=>p.map(({X,Y})=>({x:origin.x+X/scale,y:origin.y+Y/scale}));
-  function solids(rings:Pt[][]) {
-    return rings.map(ps=>{
-      const p=path(ps);
-      if(!Clip.Clipper.Orientation(p)) p.reverse();
-      return p;
-    });
-  }
-  function op(a:Clip.Paths,b:Clip.Paths,type:Clip.ClipType) {
-    const c=new Clip.Clipper(),solution=new Clip.PolyTree();
-    if (!a.length) return [];
-    c.StrictlySimple=true;
-    c.AddPaths(a,Clip.PolyType.ptSubject,true);
-    if (b.length) c.AddPaths(b,Clip.PolyType.ptClip,true);
-    if (!c.Execute(type,solution,Clip.PolyFillType.pftNonZero,Clip.PolyFillType.pftNonZero))
-      throw new Error('路口差集計算失敗，請檢查邊界。');
-    return Clip.JS.PolyTreeToExPolygons(solution).map(ex=>[open(ex.outer),...ex.holes.map(open)]);
-  }
-  function partition(left:Region[],shapes:Pt[][]) {
-    if (!shapes.length || !left.length) return {occupied:[] as Region[],left};
-    const subject=left.flatMap(p=>p.map(path));
-    const merged=op(solids(shapes),[],Clip.ClipType.ctUnion);
-    if (!merged.length) throw new Error('無法合併占用區域，請檢查圖面。');
-    const clip=merged.flatMap(p=>p.map(path));
-    return {occupied:op(subject,clip,Clip.ClipType.ctIntersection),left:op(subject,clip,Clip.ClipType.ctDifference)};
-  }
-  return {partition,op,solids,path};
 }
 
 export function asIsland(lot:Lot,data:AuditInput,settings:SpaceSettings,id:string):IslandElement {
@@ -217,4 +184,56 @@ export function overlapArea(a:Pt[],region:Region) {
   if (!a.length || !region[0]?.length || !bboxOverlap(bboxOf(a),bboxOf(region[0]))) return 0;
   const g=grid(a[0]);
   return regionSum(g.op(g.solids([a]),region.map(g.path),Clip.ClipType.ctIntersection));
+}
+
+// For a freshly generated plan only. Never cut a user's existing CAD drawing.
+// Keep every connected pad and separator intact or reject the layout for review.
+export function fitNewPavements(data:AuditInput) {
+  if (!data.paths.length || data.unavailable.length) throw new Error('缺少完整可行的車流，請調整配置。');
+  const g=grid({x:0,y:0});
+  const gap=data.floor+0.005;
+  const boxes=data.elements.flatMap(e=>e.type==='Sidewalk'?[bboxOf(e.points!)]:[]);
+  const mask=data.paths.flatMap(p=>p.hulls.filter(h=>boxes.some(b=>bboxOverlap(h.bbox,b,gap*1.04)))
+    .map(h=>expandConvex(h.pts,gap)));
+  if (!mask.length) return data.elements;
+  const clip=g.union(mask).flatMap(p=>p.map(g.path));
+  const items=data.elements.map(e=>e.type==='crosswalk'?{...e}:e);
+  const crossings=items.filter(e=>e.type==='crosswalk');
+  return items.map(e=>{
+    if (e.type!=='Sidewalk') return e;
+    const original=e.points!;
+    // A curved cut through a landing would leave the old zebra ending in
+    // traffic. Use the deepest incursion on each side as a straight kerb
+    // and extend both corners of that crossing to the new kerb.
+    let parts=g.op(g.solids([original]),clip,Clip.ClipType.ctDifference);
+    if (e.landing) {
+      const hits=g.op(g.solids([original]),clip,Clip.ClipType.ctIntersection);
+      for (const z of crossings) for (const [a,b,opposite] of [['pA1','pB1','pA2'],['pA2','pB2','pA1']] as const) {
+        const p=z[a],q=z[b],r=z[opposite];
+        if (distanceToPolygonEdges(p,original)>1e-6||distanceToPolygonEdges(q,original)>1e-6) continue;
+        const x=Math.sign(p.x-r.x),y=Math.sign(p.y-r.y);
+        const projection=(v:Pt)=>(v.x-p.x)*x+(v.y-p.y)*y;
+        let depth=0;
+        for(const [hit] of hits) if (hit.some(v=>projection(v)<0.00001))
+          for(const v of hit) depth=Math.max(depth,projection(v));
+        if (depth<0.00001) continue;
+        depth=Math.ceil(depth*1000)/1000;
+        const extend=(v:Pt)=>({x:v.x+x*depth,y:v.y+y*depth});
+        z[a]=extend(p);z[b]=extend(q);
+        const at=(along:number,across:number)=>({x:z[a].x+x*along-y*across,y:z[a].y+y*along+x*across});
+        const halfPlane=g.solids([[at(0,-100),at(0,100),at(100,100),at(100,-100)]]);
+        parts=g.op(parts.flatMap(r=>r.map(g.path)),halfPlane,Clip.ClipType.ctIntersection);
+      }
+    }
+    if (parts.length===1 && parts[0].length===1) {
+      const ring=parts[0][0];
+      parts[0][0]=ring.filter((p,i)=>dist(p,ring[(i+1)%ring.length])>=0.001);
+    }
+    if (parts.length!==1 || parts[0].length!==1 || boundaryError(parts[0][0]))
+      throw new Error('車身掃掠切斷等候區或分隔帶，請增加車道寬或退縮。');
+    const points=parts[0][0];
+    if (Math.abs(areaOf(points)-areaOf(original))<0.0001) return e;
+    return {...e,points,...e.landing&&!e.medianLanding?{landingCut:{previous:original,clearance:data.floor,
+      sourceKeys:data.paths.map(p=>p.key),sources:data.paths.map(p=>p.name+' · '+p.vehicle)}}:{}};
+  });
 }

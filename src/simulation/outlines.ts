@@ -2,7 +2,7 @@
  * 掃掠範圍外框（聯集）快取：以 Web Worker 背景計算，完成後通知畫布重繪。
  * 不支援 Worker 的環境（測試）改用 setTimeout 在主執行緒計算。
  */
-import { Hull, unionPolygons } from './analysis';
+import { Hull, envelopeRings } from './analysis';
 import { Pt } from './model';
 
 type Rings = Pt[][][];
@@ -26,7 +26,7 @@ class OutlineService {
           this.worker?.terminate();
           this.worker = null;
           for (const [id, job] of this.pending) {
-            setTimeout(() => this.done(id, unionPolygons(job.hulls.map(h => h.pts))), 0);
+            setTimeout(() => this.done(id, envelopeRings(job.hulls.map(h => h.pts))), 0);
           }
         };
       }
@@ -63,7 +63,7 @@ class OutlineService {
   getSync(key: string, hulls: Hull[]): Rings {
     const c = this.cache.get(key);
     if (c && c.hulls === hulls && c.rings) return c.rings;
-    const rings = unionPolygons(hulls.map(h => h.pts));
+    const rings = envelopeRings(hulls.map(h => h.pts));
     this.cache.set(key, { hulls, rings });
     return rings;
   }
@@ -80,7 +80,7 @@ class OutlineService {
       if (this.worker) {
         this.worker.postMessage({ id, polys: hulls.map(h => h.pts) });
       } else {
-        setTimeout(() => this.done(id, unionPolygons(hulls.map(h => h.pts))), 0);
+        setTimeout(() => this.done(id, envelopeRings(hulls.map(h => h.pts))), 0);
       }
     }
   }
