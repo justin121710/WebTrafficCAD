@@ -31,7 +31,7 @@ import CadCanvas, { transformElement, getElementBoundingBox } from './components
 import { exportElementsToDXF } from './dxf';
 import { renderElementsToPng } from './exportPng';
 import { computeQuantities, layerKeyOf, MARKING_NAMES } from './markings';
-import { buildCrossroadTemplate } from './templates';
+import { IntersectionDesigner } from './ui/IntersectionDesigner';
 import { saveAutosave, loadAutosave, clearAutosave } from './autosave';
 import { TOOL_CATEGORIES, ALL_TOOLS } from './ui/toolCatalog';
 import { MenuBar, MenuDef, MenuItem, RibbonTabs, Ribbon, RibbonGroup, RibbonBigButton, RibbonButton, RibbonCheck, RibbonField, fieldStyle, StatusBar, StatusToggle } from './ui/Drafting';
@@ -307,6 +307,7 @@ export default function App() {
     setRedoStack(prev => [...prev, JSON.parse(JSON.stringify(elements))]);
     setElements(previous);
     setSelectedElement(null);
+    setSelectedElementIds([]);
   };
 
   const handleRedo = () => {
@@ -316,6 +317,7 @@ export default function App() {
     setHistoryStack(prev => [...prev, JSON.parse(JSON.stringify(elements))]);
     setElements(next);
     setSelectedElement(null);
+    setSelectedElementIds([]);
   };
 
   // Handlers
@@ -410,23 +412,16 @@ export default function App() {
     saveHistory(elements);
   };
 
-  // Road intersection template helper (載入交叉路口 Demo)
-  // 載入十字路口範本（已有內容時先確認）
-  const handleLoadDemo = () => {
-    const load = () => {
-      saveHistory(elements);
-      setElements(buildCrossroadTemplate());
-      setSelectedElement(null);
-      setSelectedElementIds([]);
-      setActiveTool('select');
-      setFitRequest(n => n + 1);
-      showToast('已載入十字路口範本，可直接修改或匯出。', 'success');
-    };
-    if (elements.length > 0) {
-      setConfirmDialog({ title: '載入範本', message: '載入範本會取代目前畫布內容（可用復原 Ctrl+Z 找回）。確定要繼續嗎？', confirmLabel: '載入範本', onConfirm: load });
-    } else {
-      load();
-    }
+  const [designing, setDesigning] = useState(false);
+  const applyIntersection = (plan: CadElement[]) => {
+    saveHistory(elements);
+    setElements(plan);
+    setSelectedElement(null);
+    setSelectedElementIds([]);
+    setActiveTool('select');
+    setFitRequest(n => n + 1);
+    setDesigning(false);
+    showToast('已建立十字路口，可逐項編輯標線。', 'success');
   };
 
   // Generate channelizing island automatically from selected curve or smart paths
@@ -1101,7 +1096,7 @@ export default function App() {
       key: 'file', label: '檔案', items: [
         { label: '開啟專案…', onClick: () => fileInputRef.current?.click(), id: 'load-project-btn' },
         { label: '儲存專案（JSON）', onClick: handleSaveProject, id: 'save-project-btn' },
-        { label: '載入十字路口範本', onClick: handleLoadDemo, separator: true, id: 'menu-template-btn' },
+        { label: '設計十字路口…', disabled: !isCad, onClick: () => setDesigning(true), separator: true, id: 'menu-template-btn' },
         { label: isCad ? '清空畫布…' : '清除所有軌跡', onClick: () => (isCad ? handleClearCanvas() : simStore.clearAll()), danger: true, disabled: isCad ? elements.length === 0 : (sim.doc.paths.length === 0 && !sim.draft), id: 'menu-clear-btn' },
         { label: '匯出工程圖 PNG', onClick: handleExportPNG, separator: true },
         { label: '匯出 AutoCAD DXF', onClick: handleExportDXF },
@@ -1397,10 +1392,17 @@ export default function App() {
         <div className="flex-1 min-w-0 h-full relative flex">
           {canvasAreaEl}
           {arrowBar}
+          {isCad && !elements.length && !bgImage && !sim.doc.paths.length && activeTool === 'select' && (
+            <button onClick={() => setDesigning(true)}
+              className="absolute bottom-6 left-1/2 -translate-x-1/2 rounded border border-white/20 bg-[#292f38] px-4 py-2 shadow-lg hover:bg-[#38414d] whitespace-nowrap">
+              ＋ 設計十字路口
+            </button>
+          )}
         </div>
         {rightPanel}
       </div>
       <StatusBar coordRef={coordRef} scaleRef={scaleRef} toggles={statusToggles} right={<span className="whitespace-nowrap shrink-0 pr-1">單位 公尺</span>} />
+      {designing && <IntersectionDesigner count={elements.length} onClose={() => setDesigning(false)} onApply={applyIntersection} />}
       {showHelp && <HelpDialog onClose={() => setShowHelp(false)} />}
       {sharedOverlaysEl}
     </div>
