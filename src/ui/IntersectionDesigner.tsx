@@ -2,19 +2,23 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildCrossroadTemplate, defaultRoad, RoadOptions, validRoad } from '../templates';
 import { CadElement } from '../types';
 import { besideDrawing, drawingShapes, placeDrawing } from '../placement';
-import { Primitive, primitivesBounds } from '../markings';
+import { roadOverlap } from '../roadOverlap';
+import { LAYERS, Primitive, primitivesBounds } from '../markings';
 import { connectRoad, joinDrawing, roadEnds } from '../roadConnection';
 import { renderPrimitives } from '../renderPrimitives';
 
 const empty: Primitive[] = [];
 
-function Preview({ plan, existing }: { plan: CadElement[]; existing: Primitive[] }) {
+function Preview({ plan, existing, overlaps }: { plan: CadElement[]; existing: Primitive[]; overlaps: Primitive[] }) {
+  const [focus, setFocus] = useState(false);
+  const zoomed = focus && overlaps.length > 0;
+  const warnings = Object.values(LAYERS).filter(layer => overlaps.some(shape => shape.layer === layer.name));
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const ctx = canvas.current!.getContext('2d')!;
     const shapes = drawingShapes(plan);
-    const { minX, maxX, minY, maxY } = primitivesBounds([...existing, ...shapes]);
-    const zoom = 752 / Math.max(maxX - minX, maxY - minY);
+    const { minX, maxX, minY, maxY } = primitivesBounds(zoomed ? overlaps : [...existing, ...shapes]);
+    const zoom = 752 / Math.max(12, maxX - minX, maxY - minY);
     ctx.clearRect(0, 0, 800, 800);
     const view = {
       zoom, w2s: (x: number, y: number) => ({
@@ -28,8 +32,19 @@ function Preview({ plan, existing }: { plan: CadElement[]; existing: Primitive[]
       : pr;
     renderPrimitives(ctx, existing.map(thumbnail), { ...view, overrideColor: '#788899' });
     renderPrimitives(ctx, shapes.map(thumbnail), view);
-  }, [plan, existing]);
-  return <canvas ref={canvas} width={800} height={800} className="w-full" aria-label="十字路口平面預覽" />;
+    renderPrimitives(ctx, overlaps, view);
+  }, [plan, existing, overlaps, zoomed]);
+  return <>
+    <canvas ref={canvas} width={800} height={800} className="w-full" aria-label="十字路口平面預覽" />
+    {warnings.length > 0 && <div className="bg-red-950/50 px-3 py-2 space-y-1 border-t border-red-400/30">
+      <div className="flex items-center justify-between gap-1">
+        <strong role="status" className="text-red-200">新路幅與 {warnings.length} 個既有圖層重疊</strong>
+        <button type="button" className="px-2 py-1 rounded border border-white/20 hover:bg-white/10"
+          onClick={() => setFocus(!focus)}>{zoomed ? '顯示全圖' : '放大重疊處'}</button>
+      </div>
+      <p className="text-red-100 leading-relaxed">紅色標示{warnings.map(layer => layer.desc).join('、')}。請確認是否保留交會。</p>
+    </div>}
+  </>;
 }
 
 const fields = [
@@ -82,6 +97,10 @@ export function IntersectionDesigner({ elements, onClose, onApply }: {
   const center = connection?.center ?? (automatic ? autoCenter : manual);
   const plan = useMemo(() => source ? connection?.plan : rotated && Math.max(Math.abs(center.x), Math.abs(center.y)) <= 1e7
     ? placeDrawing(rotated, center, 0) : null, [rotated, center, source, connection]);
+
+  const overlaps = useMemo(() => plan && existing.length
+    ? roadOverlap(existing, east, vertical, center, connection?.degrees ?? degrees, source ? gap : 0)
+    : empty, [plan, existing, east, vertical, center, connection, degrees, source, gap]);
 
   function roadRow(label: string, road: RoadOptions, change: (r: RoadOptions) => void) {
     return <>
@@ -175,7 +194,7 @@ export function IntersectionDesigner({ elements, onClose, onApply }: {
         </fieldset>
         <div className="bg-[#0f1115] rounded border border-white/10 max-w-[340px] w-full mx-auto">
           {plan ? <>
-            <Preview plan={plan} existing={existing} />
+            <Preview plan={plan} existing={existing} overlaps={overlaps} />
             <div aria-live="polite" className="text-center py-3 border-t border-white/10">
               東西向寬 {+(2 * east.lanes * east.laneWidth).toFixed(3)} m　南北向寬 {+(2 * vertical.lanes * vertical.laneWidth).toFixed(3)} m　{source ? `新增 ${plan.length - source.lines.length} 個物件` : `${plan.length} 個物件`}
             </div>
