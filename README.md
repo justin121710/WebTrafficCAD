@@ -48,6 +48,8 @@ npm run bundle   # 建置後以 Chromium 在離線環境產生範例、研究報
 - 紅色鋪面不決定路權。退縮由相交車道邊線量至穿越帶近緣。「最長單段」僅計機動車道，有中央島時以可安全等候為前提。「含自行車道」為路口斷面兩側自行車道外緣間距。建築線外距設 0 可省略示意街廓。圖元建立後可分別修改。既有圖面右側會新增獨立路口，需另做測量對位。
 - 分隔帶、島體、自行車鋪面和人行道分層匯出。範本未自動加入車輛軌跡、號誌、行人跨越自行車道的優先控制或等候容量檢核。請完成各進口與設計車種的模擬後再調整圖面。
 
+壓縮包的「進階練習」含 `dutch-before.json`、`dutch-after.json` 與 `dutch-clearance.csv`。以八條教學小客車路徑檢查範本，調整六座島體和兩處等候區，並由建築線推算四塊人行道。產生範例時會重新比對全部實體障礙物的幾何淨距，未作行人或自行車通行安全認證。
+
 設計流程參考[日本街道設計指引](https://www.mlit.go.jp/toshi/toshi_gairo_fr_000055.html)、[日本自行車指引 II-50](https://www.mlit.go.jp/road/road/bicycle/pdf/guideline.pdf)、[日本道路構造令第 11 條之 2 及第 27 條](https://laws.e-gov.go.jp/law/345CO0000000320)、[荷蘭道路分級公告](https://zoek.officielebekendmakingen.nl/stcrt-2023-17618.html)與 [CROW 阿姆斯特丹路口案例](https://www.crow.nl/kennisproducten/toolbox-fietsvriendelijke-kruispunten-in-amsterdam/)。以 `npm run bundle` 在 `dist` 產生 ZIP，內含快速開始、附圖研究報告、JSON、DXF、CSV、離線 HTML 與 SHA256SUMS.txt。研究報告的圖片由離線版實際操作生成。
 
 ## 路口設計

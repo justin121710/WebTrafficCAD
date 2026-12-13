@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {readFile,writeFile} from 'node:fs/promises';
 import {chromium} from '@playwright/test';
 import {zipSync,unzipSync} from 'fflate';
+import {tsImport} from 'tsx/esm/api';
 
 const {version}=JSON.parse(await readFile('package.json','utf8'));
 const app=await readFile('dist/WebTrafficCAD.html');
@@ -103,6 +104,12 @@ try {
     await p.close();
     console.log('已驗證',project);
   }
+  const {combinedExample}=await tsImport('./combined-example.ts',import.meta.url);
+  const demo=combinedExample(JSON.parse(files['examples/dutch-junction.json'].toString()));
+  files['examples/dutch-before.json']=Buffer.from(demo.before);
+  files['examples/dutch-after.json']=Buffer.from(demo.after);
+  files['examples/dutch-clearance.csv']=Buffer.from(demo.csv);
+  console.log('已驗證八條教學軌跡、八座島體及調整後的實體淨距');
   const template=await readFile('docs/street-study.html','utf8');
   const html=template.replace(/{{(\w+)}}/g,(_,key)=>{assert.ok(shots[key]);return shots[key];});
   files['Street-design-study.pdf']=await pdf(html);
