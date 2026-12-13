@@ -44,6 +44,12 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Install Chromium for release checks
+        run: npx playwright install --with-deps chromium
+
+      - name: Verify production build and offline app in Chromium
+        run: npx playwright test
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
