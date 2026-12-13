@@ -16,14 +16,17 @@ function Preview({ plan, existing }: { plan: CadElement[]; existing: Primitive[]
     const zoom = 752 / Math.max(maxX - minX, maxY - minY);
     ctx.clearRect(0, 0, 800, 800);
     const view = {
-      pxScale: 1.8,
       zoom, w2s: (x: number, y: number) => ({
         x: 400 + (x - (minX + maxX) / 2) * zoom,
         y: 400 - (y - (minY + maxY) / 2) * zoom,
       }),
     };
-    renderPrimitives(ctx, existing, { ...view, overrideColor: '#788899' });
-    renderPrimitives(ctx, shapes, view);
+    // 縮圖只加強細線。同步放大文字的最小字級會讓圖名越過預覽邊界。
+    const thumbnail = (pr: Primitive) => pr.kind === 'line'
+      ? { ...pr, minPx: Math.max(1.8, pr.minPx ?? 0) }
+      : pr;
+    renderPrimitives(ctx, existing.map(thumbnail), { ...view, overrideColor: '#788899' });
+    renderPrimitives(ctx, shapes.map(thumbnail), view);
   }, [plan, existing]);
   return <canvas ref={canvas} width={800} height={800} className="w-full" aria-label="十字路口平面預覽" />;
 }
