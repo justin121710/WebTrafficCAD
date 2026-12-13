@@ -43,7 +43,7 @@ export function QuantityComparison({ baseline, current, pinned, onPin, onClear, 
       <button type="button" className={button + ' ml-auto'} onClick={() => onExport(comparisonCsv(data, label))}>匯出比較 CSV</button>
     </div>
     <p className="text-slate-400 leading-relaxed">
-      {pinned ? `套用目前方案。關閉視窗後清除方案 ${pinned}。` : '固定方案 A 後可調整尺寸，與另一方案比較。'}
+      {pinned ? `關閉後解除固定。可用「另存方案」保存目前設定。` : '固定方案 A 後可調整尺寸，與另一方案比較。'}
       僅統計可見圖層，虛線只計實線段，重疊處分別計量。
     </p>
   </section>;

@@ -4,6 +4,8 @@ import { CadElement } from '../types';
 import { besideDrawing, drawingShapes, placeDrawing } from '../placement';
 import { roadOverlap } from '../roadOverlap';
 import { updateQuantities, Quantities } from '../quantityComparison';
+import { presetSettings, type IntersectionPreset, type IntersectionSettings } from '../intersectionPresets';
+import { IntersectionPresets } from './IntersectionPresets';
 import { QuantityComparison } from './QuantityComparison';
 import { LAYERS, Primitive, primitivesBounds, computeQuantities, layerKeyOf } from '../markings';
 import { connectRoad, joinDrawing, roadEnds } from '../roadConnection';
@@ -55,7 +57,8 @@ const fields = [
   ['armLength', '路段長 (m)', 32, 300, 'any'],
 ] as const;
 
-export function IntersectionDesigner({ elements, hiddenLayers, onExport, onClose, onApply }: {
+export function IntersectionDesigner({ presets, onPresetsChange, elements, hiddenLayers, onExport, onClose, onApply }: {
+  presets: IntersectionPreset[]; onPresetsChange: (items: IntersectionPreset[]) => void;
   hiddenLayers: string[]; onExport: (csv: string) => void;
   elements: CadElement[]; onClose: () => void; onApply: (plan: CadElement[], append: boolean) => void;
 }) {
@@ -119,7 +122,18 @@ export function IntersectionDesigner({ elements, hiddenLayers, onExport, onClose
   function pinOrSwap() {
     setPinned({ settings, rows: current, name: pinned?.name === 'A' ? 'B' : 'A' });
     if (!pinned) return;
-    const saved = pinned.settings;
+    restoreSettings(pinned.settings);
+  }
+  function loadPreset(saved: IntersectionSettings) {
+    const end = ends.find(e => e.axis.id === saved.roadId);
+    const stale = saved.roadId && (!end || end.lanes !== saved.customEast.lanes ||
+      Math.abs(end.laneWidth - saved.customEast.laneWidth) > 1e-6);
+    restoreSettings({ ...saved, append: count > 0 && saved.append,
+      roadId: stale ? '' : saved.roadId, automatic: stale ? true : saved.automatic });
+    if (stale) return '原銜接端點已變更，已切換為獨立放置。請重新選擇銜接路段。';
+    return '已載入方案供預覽，尚未變更圖面。';
+  }
+  function restoreSettings(saved: IntersectionSettings) {
     setEast(saved.customEast);
     setNorth(saved.north);
     setLinked(saved.linked);
@@ -146,6 +160,8 @@ export function IntersectionDesigner({ elements, hiddenLayers, onExport, onClose
   return <dialog ref={dialog} aria-labelledby="intersection-title" onCancel={onClose}
     onKeyDown={e => e.stopPropagation()}
     className="m-auto w-[790px] max-w-[95vw] rounded-md border border-white/15 bg-[#20242b] text-slate-100 backdrop:bg-black/65 shadow-xl">
+    <IntersectionPresets presets={presets} onChange={onPresetsChange} onLoad={loadPreset}
+      settings={plan ? presetSettings(settings, east, count > 0) : null} disabled={confirm} />
     <form onSubmit={e => {
       e.preventDefault();
       if (!plan) return;
@@ -153,7 +169,6 @@ export function IntersectionDesigner({ elements, hiddenLayers, onExport, onClose
       else if (source) onApply(joinDrawing(elements, plan), false);
       else onApply(plan, append);
     }}>
-      <h2 id="intersection-title" className="px-5 py-4 text-base font-semibold border-b border-white/10">設計十字路口</h2>
       <div className="grid sm:grid-cols-[1.15fr_1fr] gap-5 p-5 items-center">
         <fieldset disabled={confirm} className="min-w-0 space-y-4 disabled:opacity-60">
           <label className="flex gap-2 items-center">

@@ -218,11 +218,12 @@ export function ConfirmDialog({ dialog, onClose }: { dialog: { title: string; me
 export function AutosaveBanner({ offer, onRestore, onDiscard }: { offer: { savedAt: string; project: any } | null; onRestore: () => void; onDiscard: () => void }) {
   if (!offer) return null;
   const n = offer.project?.cad?.elements?.length ?? 0;
+  const presetCount = offer.project?.cad?.intersectionPresets?.length ?? 0;
   const when = new Date(offer.savedAt).toLocaleString('zh-TW', { hour12: false });
   return (
     <div id="autosave-banner" className="fixed top-[164px] left-1/2 -translate-x-1/2 z-[350] flex items-center gap-3 px-4 py-3 rounded shadow-lg bg-[#14161c] border border-amber-500/50 text-slate-200 text-xs max-w-xl">
       <History className="w-4 h-4 text-amber-400 shrink-0" />
-      <span className="flex-1">找到上次自動儲存的內容（{when}，{n} 個物件）。要還原嗎？</span>
+      <span className="flex-1">找到上次自動儲存的內容（{when}，{n} 個物件{presetCount > 0 ? `、${presetCount} 個路口方案` : ''}）。要還原嗎？</span>
       <button id="autosave-restore-btn" onClick={onRestore} className="px-3 py-1 rounded bg-amber-500 text-black font-bold cursor-pointer">還原</button>
       <button id="autosave-discard-btn" onClick={onDiscard} className="px-3 py-1 rounded border border-[#2d3039] hover:bg-white/5 cursor-pointer">捨棄</button>
     </div>

@@ -32,6 +32,7 @@ import CadCanvas, { getElementBoundingBox } from './components/CadCanvas';
 import { exportElementsToDXF } from './dxf';
 import { renderElementsToPng } from './exportPng';
 import { computeQuantities, layerKeyOf, MARKING_NAMES } from './markings';
+import { readPresets, type IntersectionPreset } from './intersectionPresets';
 import { IntersectionDesigner } from './ui/IntersectionDesigner';
 import { saveAutosave, loadAutosave, clearAutosave } from './autosave';
 import { TOOL_CATEGORIES, ALL_TOOLS } from './ui/toolCatalog';
@@ -413,6 +414,7 @@ export default function App() {
     saveHistory(elements);
   };
 
+  const [presets, setPresets] = useState<IntersectionPreset[]>([]);
   const [designing, setDesigning] = useState(false);
   const applyIntersection = (plan: CadElement[], append: boolean) => {
     if (append) {
@@ -476,6 +478,7 @@ export default function App() {
     appMode,
     projectName,
     cad: {
+      intersectionPresets: presets,
       elements,
       R2,
       designVehicle,
@@ -504,6 +507,7 @@ export default function App() {
     if (json.appMode) setAppMode(json.appMode);
     setProjectName(typeof json.projectName === 'string' ? json.projectName : '未命名路口配置');
     setElements(json.cad.elements);
+    setPresets(readPresets(json.cad.intersectionPresets));
     setHistoryStack([]);
     setRedoStack([]);
     if (typeof json.cad.R2 === 'number') setR2(json.cad.R2);
@@ -741,7 +745,7 @@ export default function App() {
   useEffect(() => {
     loadAutosave().then(rec => {
       const simPaths = rec?.project?.simulation?.paths?.length ?? rec?.project?.simulation?.simLockedPaths?.length ?? 0;
-      if (rec && rec.project && Array.isArray(rec.project?.cad?.elements) && (rec.project.cad.elements.length > 0 || simPaths > 0)) {
+      if (rec && rec.project && Array.isArray(rec.project?.cad?.elements) && (rec.project.cad.elements.length > 0 || simPaths > 0 || readPresets(rec.project.cad.intersectionPresets).length > 0)) {
         setAutosaveOffer(rec);
       }
       autosaveReadyRef.current = true;
@@ -757,18 +761,18 @@ export default function App() {
       saveAutosave(buildProjectData()).then(ok => setAutosaveFailed(!ok));
     }, 1500);
     return () => clearTimeout(t);
-  }, [elements, bgImage, simDocVersion, projectName, hiddenLayers]);
+  }, [elements, bgImage, simDocVersion, projectName, hiddenLayers, presets]);
 
   // 有未存檔的變更時，關閉或重新整理頁面前提醒
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!isDirty || (elements.length === 0 && simStore.doc.paths.length === 0)) return;
+      if (!isDirty || (elements.length === 0 && presets.length === 0 && simStore.doc.paths.length === 0)) return;
       e.preventDefault();
       e.returnValue = '';
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [isDirty, elements.length]);
+  }, [isDirty, elements.length, presets.length]);
 
   const handleRestoreAutosave = () => {
     if (autosaveOffer && applyProjectData(autosaveOffer.project)) {
@@ -1408,7 +1412,7 @@ export default function App() {
         {rightPanel}
       </div>
       <StatusBar coordRef={coordRef} scaleRef={scaleRef} toggles={statusToggles} right={<span className="whitespace-nowrap shrink-0 pr-1">單位 公尺</span>} />
-      {designing && <IntersectionDesigner elements={elements} hiddenLayers={hiddenLayers}
+      {designing && <IntersectionDesigner presets={presets} onPresetsChange={setPresets} elements={elements} hiddenLayers={hiddenLayers}
         onExport={csv => downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${projectFileBase()}_方案比較.csv`)}
         onClose={() => setDesigning(false)} onApply={applyIntersection} />}
       {showHelp && <HelpDialog onClose={() => setShowHelp(false)} />}
