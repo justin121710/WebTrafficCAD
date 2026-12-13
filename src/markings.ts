@@ -7,7 +7,7 @@
  * 數值依《道路交通標誌標線號誌設置規則》通行內容與本軟體原有預設整理，
  * 條文可能修正，使用前請以主管機關最新公告版本核對；可調整者皆已設為元件屬性。
  */
-import { Point2D, CadElement } from './types';
+import { Point2D, CadElement, type RefugeDesign } from './types';
 import {
   getPathOffsetCurves,
   getLineBezierRepresentation,
@@ -150,6 +150,7 @@ export const MARKING_NAMES: Record<string, string> = {
   red_solid: '禁止臨時停車線（紅實線）',
   yellow_solid: '禁止停車線（黃實線）',
   Sidewalk: '人行道鋪面',
+  medianLanding: '中央等候區',
   separator: '實體分隔帶',
   refuge: '保護島與庇護島',
   island: '槽化線',
@@ -197,6 +198,7 @@ export const LAYERS: Record<string, { name: string; desc: string; color: MarkCol
   parking: { name: 'MARK-PARKING', desc: '停車格', color: 'white' },
   bicycle_lane: { name: 'PAVE-BICYCLE', desc: '自行車道', color: 'pink' },
   Sidewalk: { name: 'PAVE-SIDEWALK', desc: '人行道', color: 'gray' },
+  medianLanding: { name: 'PAVE-MEDIAN-WAIT', desc: '中央等候區', color: 'gray' },
   separator: { name: 'PAVE-SEPARATOR', desc: '實體分隔帶', color: 'gray' },
   BuildingLine: { name: 'REF-BUILDING-LINE', desc: '建築線', color: 'cyan' },
   guide: { name: 'CONSTRUCTION', desc: '輔助線', color: 'guide' },
@@ -395,6 +397,14 @@ export interface PrimitiveOptions {
   includeParkingLabels?: boolean;
 }
 
+// 全路口差集只推算島緣，未確認穿越可達性之前不預設行人用途。
+export function refugeLabel(refuge?: RefugeDesign) {
+  if (refuge?.fromJunction) return '曲線島';
+  if (refuge?.templateRole==='corner') return '轉角保護島';
+  if (refuge?.templateRole==='median') return '中央島頭';
+  return '行人庇護島';
+}
+
 /** 取得單一元件的繪製原語 */
 export function getElementPrimitives(el: CadElement, opts: PrimitiveOptions = {}): Primitive[] {
   const S = MARKING_SPEC;
@@ -474,7 +484,7 @@ export function getElementPrimitives(el: CadElement, opts: PrimitiveOptions = {}
     case 'Sidewalk': {
       const pts = !e.cpLeft && !e.cpRight && e.points ? e.points : centerline(e, 30);
       if (pts.length >= 2) P.push({ kind: 'poly', pts, fill: 'gray', stroke: 'gray', strokeWidth: 0.1,
-        layer: L(e.separator ? 'separator' : 'Sidewalk'), ...(e.separator ? {css:'#83988a'} : {}) });
+        layer: L(layerKeyOf(e)), ...(e.separator ? {css:'#83988a'} : e.medianLanding ? {css:'#c3b699'} : {}) });
       break;
     }
     case 'BuildingLine':
@@ -742,6 +752,7 @@ export function suggestHeading(pt: Point2D, elements: CadElement[], fallbackHead
 export function layerKeyOf(el: CadElement): string {
   const t = el.type as string;
   if (el.type === 'island' && el.refuge) return 'refuge';
+  if (el.type === 'Sidewalk' && el.medianLanding) return 'medianLanding';
   if (el.type === 'Sidewalk' && el.separator) return 'separator';
   if (t === 'island') return (el as any).hatchPattern === 'cross' ? 'grid_box' : 'island';
   if (t === 'parking_space' || t === 'parking_zone') return 'parking';

@@ -1,11 +1,13 @@
+import {rollInside} from './islandCurve';
+import {measureRoom, type Room} from './waiting';
 import * as clipping from 'polygon-clipping';
 import type { Point2D as Pt } from './types';
 import { expandConvex, unionPolygons } from './simulation/analysis';
-import { bboxOf, bboxOverlap, dist, distanceToPolygonEdges, pointInPolygon, segmentsIntersect, sub, cross, dot, unit, add, mul } from './simulation/geom';
+import { bboxOf, bboxOverlap, dist, distanceToPolygonEdges, segmentsIntersect, sub, cross, dot, unit, add, mul } from './simulation/geom';
 
 const pc = (clipping as typeof clipping & { default?: typeof clipping }).default ?? clipping;
-export interface RefugeInput { boundary: Pt[]; hulls: Pt[][]; clearance: number; radius?: number }
-export interface Candidate { points: Pt[]; area: number; center: Pt; diameter: number; touchesBoundary: boolean }
+export interface RefugeInput { boundary: Pt[]; hulls: Pt[][]; clearance: number; radius?: number; rolling?:boolean }
+export interface Candidate extends Room { rollingRadius?:number; points: Pt[]; area: number; touchesBoundary: boolean }
 export interface RefugeResult { candidates: Candidate[]; holes: number; excluded: Pt[][][]; error?: string }
 
 export function areaOf(points: Pt[]) {
@@ -26,26 +28,6 @@ export function boundaryError(points: Pt[]) {
     }
   }
   return areaOf(points) < 0.01 ? '圈選面積過小，請放大範圍。' : '';
-}
-
-// 以格點搜尋可實際放入的圓，逐次局部細化。直徑取下界，不能代表全島最小寬度。
-function room(points: Pt[]) {
-  const { minX, minY, maxX, maxY } = bboxOf(points);
-  let center = points[0], radius = 0;
-  let dx = (maxX - minX) / 16, dy = (maxY - minY) / 16;
-  let origin = { x: minX, y: minY };
-  for (let level = 0; level < 5; level++) {
-    for (let i = 0; i <= 16; i++) for (let j = 0; j <= 16; j++) {
-      const p = { x: origin.x + i * dx, y: origin.y + j * dy };
-      if (!pointInPolygon(p, points)) continue;
-      const d = distanceToPolygonEdges(p, points);
-      if (d > radius) { center = p; radius = d; }
-    }
-    origin = { x: center.x - 2 * dx, y: center.y - 2 * dy };
-    dx /= 4;
-    dy /= 4;
-  }
-  return { center, diameter: Math.floor(2 * radius * 1000) / 1000 };
 }
 
 // 布林運算外環為逆時針。只修剪凸角，兩端各最多取相鄰邊長的 45%，
@@ -91,7 +73,7 @@ export function bufferedSweeps(near:Pt[][], clearance:number, origin:Pt) {
     return union;
 }
 
-export function findRefuges({ boundary, clearance, hulls, radius = 0 }: RefugeInput): RefugeResult {
+export function findRefuges({ boundary, clearance, hulls, radius = 0, rolling=false }: RefugeInput): RefugeResult {
   const fail = (error: string): RefugeResult => ({ candidates: [], excluded: [], holes: 0, error });
   const invalid = boundaryError(boundary);
   if (invalid) return fail(invalid);
@@ -120,12 +102,14 @@ export function findRefuges({ boundary, clearance, hulls, radius = 0 }: RefugeIn
       if (poly.length !== 1) { holes++; continue; }
       const raw = open(poly[0]);
       const touchesBoundary = raw.some(p => distanceToPolygonEdges(p, boundary) < 1e-6);
-      const shapes = radius > 0 ? pc.intersection(poly, [ring(roundCorners(raw, radius))]) : [poly];
+      const rolled=rolling && radius>0 ? rollInside(raw,radius) : null;
+      if (rolling && radius>0 && !rolled) return fail('島緣修圓失敗，請降低圓角上限或調整圈選邊界。');
+      const shapes = radius > 0 ? pc.intersection(poly, [ring(rolled?.points ?? roundCorners(raw, radius))]) : [poly];
       for (const shape of shapes) {
         if (shape.length !== 1) { holes++; continue; }
         const points = open(shape[0]), area = areaOf(points);
         if (area < 0.0001) continue;
-        candidates.push({ points, area, touchesBoundary, ...room(points) });
+        candidates.push({ points, area, touchesBoundary, ...(rolled?{rollingRadius:rolled.radius}:{}), ...measureRoom(points) });
       }
     }
     candidates.sort((a, b) => b.area - a.area);

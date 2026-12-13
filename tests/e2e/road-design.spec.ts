@@ -76,17 +76,17 @@ test('真實軌跡扣除掃掠、重算淨距、選擇內側候選區、下載�
   }
   await cad.button('完成圈選').click();
   const inner = cad.dialog.getByRole('button', { name: /^候選 2\s/ });
-  await expect(inner).toContainText('63.176 m²');
+  await expect(inner).toContainText('62.78 m²');
   await expect(cad.button('建立庇護島')).toBeDisabled();
   await inner.click();
   await cad.field('掃掠外加淨距 (m)').fill('0.6');
   await expect(cad.button('建立庇護島')).toBeDisabled();
-  await expect(inner).not.toContainText('63.176 m²');
+  await expect(inner).not.toContainText('62.78 m²');
   await cad.field('掃掠外加淨距 (m)').fill('0.3');
-  await expect(inner).toContainText('63.176 m²');
+  await expect(inner).toContainText('62.78 m²');
   await inner.click();
   await cad.button('建立庇護島').click();
-  await expect(page.locator('#right-property-panel')).toContainText('63.176 m²');
+  await expect(page.locator('#right-property-panel')).toContainText('62.780 m²');
   const project = await cad.project();
   expect(project.cad.elements).toMatchObject([{ type:'island', refuge: { clearance:0.3 } }]);
   expect(project.cad.elements[0].refuge.sources).toHaveLength(3);
@@ -147,7 +147,7 @@ test('庇護島檢核表依現況出圖，明列已刪除與隱藏的組合，�
   const project = await cad.project();
   const report = page.locator('#refuge-report');
   const full = await cad.download(report);
-  expect(full).toContain('63.176 m²');
+  expect(full).toContain('62.780 m²');
   expect(full).toContain('3 組');
   expect(full).not.toContain('未能核對的原始組合');
   project.simulation.paths[0].visible = false;

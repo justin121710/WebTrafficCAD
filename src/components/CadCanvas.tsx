@@ -832,6 +832,7 @@ export function getElementBoundingBox(el: any): { minX: number; maxX: number; mi
 }
 
 interface CadCanvasProps {
+  wholeBoundary?: boolean;
   refugeSources?: string[];
   onDesignPoints: (tool: 'three_center_curve' | 'refuge_area', points: Point2D[]) => void;
   /** 右鍵選單動作 */
@@ -909,6 +910,7 @@ const editA = (a: number) => `rgba(76, 158, 255, ${a})`;
 
 export default function CadCanvas({
   onDesignPoints,
+  wholeBoundary,
   refugeSources,
   onContextAction,
   canPaste = false,
@@ -5612,6 +5614,7 @@ export default function CadCanvas({
             case 'angular_dimension':
               return { name, desc: ['點擊夾角頂點。', '點擊第一邊上的任一點。', '點擊第二邊上的任一點。'][Math.min(spCount, 2)] };
             case 'refuge_area':
+              if (wholeBoundary) return {name:'全路口差集 · 已圈選 '+draftCount+' 點',desc:'沿路口外界和各路臂切面依序取點，按 Enter 完成。'};
               return { name: '庇護島 · 已圈選 ' + draftCount + ' 點', desc: '依順序點選候選範圍的邊界，回到起點或按完成圈選。' };
             case 'three_center_curve':
               return { name, desc: ['第 1 點，入口切線上的方向點。','第 2 點，進出兩邊線的延長交點 PI。','第 3 點，出口切線上的方向點。'][draftCount] };

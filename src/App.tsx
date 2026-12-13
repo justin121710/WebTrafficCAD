@@ -41,8 +41,11 @@ import { StreetDesigner } from './ui/StreetDesigner';
 import { readStreetBrief } from './street';
 import { ClearanceAudit } from './ui/ClearanceAudit';
 import { auditInput, type AuditInput } from './clearanceAudit';
-import { dutchPlan,dutchCases } from './dutch';
-import { junctionExample,refugeExample, streetExample } from './designExample';
+import { JunctionSpace } from './ui/JunctionSpace';
+import type { SpaceSettings, SpaceInput } from './junctionSpace';
+import { targetDiameter } from './waiting';
+import { wholeJunctionPlan,blockFrame,dutchPlan,dutchCases } from './dutch';
+import { wholeJunctionPaths,junctionExample,refugeExample, streetExample } from './designExample';
 import { selectedSources } from './refugeDesign';
 import { StartDrawing } from './ui/StartDrawing';
 import { DutchDesigner } from './ui/DutchDesigner';
@@ -504,6 +507,7 @@ export default function App() {
     setActiveTool('select');
     setStartHidden(true);
     pickingCorner.current = null;
+    pickingSpace.current = null;
     pickingRefuge.current = null;
     skipDirtyRef.current = true;
     setAppMode(json.appMode === 'simulation' ? 'simulation' : 'cad');
@@ -827,7 +831,7 @@ export default function App() {
   // 有未存檔的變更時，關閉或重新整理頁面前提醒
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!isDirty || (!brief.role && !brief.notes && !bgImage && elements.length === 0 && presets.length === 0 && simStore.doc.paths.length === 0)) return;
+      if (!isDirty || (!brief.role && !brief.notes && !brief.waiting && !brief.space && !bgImage && elements.length === 0 && presets.length === 0 && simStore.doc.paths.length === 0)) return;
       e.preventDefault();
       e.returnValue = '';
     };
@@ -959,19 +963,46 @@ export default function App() {
   const [refuge, setRefuge] = useState<RefugeDraft | null>(null);
   const pickingCorner = useRef<CornerDraft | null>(null);
   const pickingRefuge = useRef<RefugeDraft | null>(null);
+  const [space,setSpace]=useState<SpaceInput|null>(null);
+  const pickingSpace=useRef<SpaceSettings|null>(null);
   const canDemo=!elements.length && !bgImage && !sim.doc.paths.length && !presets.length &&
-    !historyStack.length && !redoStack.length && !sim.draft && !autosaveOffer && !brief.role && !brief.notes && !sim.doc.customVehicles.length;
-  const openAudit=(example=false)=>{
+    !historyStack.length && !redoStack.length && !sim.draft && !autosaveOffer && !brief.role && !brief.notes && !brief.waiting && !brief.space && !sim.doc.customVehicles.length;
+  const openSpace=(sample=false)=>{
+    if (sample&&!canDemo) return;
+    simStore.stop();
+    setDrawer(false);
+    let drawing=elements;
+    let settings=brief.space??{boundary:[],gap:simStore.doc.settings.bufferM,radius:0.65,built:[]};
+    if (sample) {
+      const {items,boundary}=wholeJunctionPlan();
+      drawing=items;
+      simStore.load(wholeJunctionPaths());
+      setSimDocVersion(v=>v+1);
+      setStartHidden(true);
+      setElements(drawing);
+      setHiddenLayers([]);
+      selectItems([]);
+      setFitRequest(n=>n+1);
+      settings={boundary,gap:0.3,radius:0.65,built:[]};
+      setBrief({role:0,notes:'四向各直行、左轉及右轉，僅小客車 12 條示意車流。以停止線和建築線圈出路口。請補足實際車種、車道和轉向，檢討穿越、等候及視距。',space:settings});
+      setProjectName('全路口差集 · 四向轉向練習');
+    }
+    setSpace({data:auditInput(drawing,simStore.doc,simStore.getResults()),
+      settings:{...settings,gap:Math.max(settings.gap,simStore.doc.settings.bufferM)}});
+  };
+  const openAudit=(example=false,curve=false)=>{
     simStore.stop();
     setDrawer(false);
     let drawing=elements;
     if (example) {
       if (!canDemo) return;
       const {doc,notes}=junctionExample();
-      drawing=dutchPlan(dutchCases[0].options);
+      const base=dutchCases[0].options;
+      drawing=curve?dutchPlan({...base,setback:6.5},blockFrame(base)):dutchPlan(base);
       setStartHidden(true);
-      setBrief({role:0,notes});
-      if (projectName==='未命名路口配置') setProjectName('荷式路口 · 全圖淨距練習');
+      setBrief(curve?{role:0,waiting:{diameter:2,ring:0.2,keepCrossing:true},notes:notes+
+        ' 保持主次道路四面示意建築線，退縮 6.5 m。島緣滾圓半徑上限 0.65 m。'}:{role:0,notes});
+      if (projectName==='未命名路口配置') setProjectName(curve?'曲線庇護島 · 重算練習':'荷式路口 · 全圖淨距練習');
       setElements(drawing);
       setHiddenLayers([]);
       setHistoryStack([]);setRedoStack([]);
@@ -980,7 +1011,9 @@ export default function App() {
       setSimDocVersion(v=>v+1);
       setFitRequest(n=>n+1);
     }
-    setAudit(auditInput(drawing,simStore.doc,simStore.getResults()));
+    const data=auditInput(drawing,simStore.doc,simStore.getResults());
+    if (curve) data.focusId=drawing.filter(e=>e.type==='island' && e.refuge?.templateRole==='median')[1]?.id;
+    setAudit(data);
   };
   const openRefuge = (sample = false, original?: IslandElement) => {
     setDrawer(false);
@@ -1011,12 +1044,18 @@ export default function App() {
   const canvasAreaEl = (
         <div className="flex-1 h-full min-w-0 relative flex flex-col">
           <CadCanvas
-            refugeSources={activeTool === 'refuge_area' ? pickingRefuge.current?.selected : undefined}
+            wholeBoundary={activeTool==='refuge_area' && !!pickingSpace.current}
+            refugeSources={activeTool === 'refuge_area' ? (pickingSpace.current ? exportableEntries(simStore).map(e=>e.key) : pickingRefuge.current?.selected) : undefined}
             onDesignPoints={(tool, pts) => {
               setActiveTool('select');
               if (tool === 'three_center_curve' && pickingCorner.current) {
                 const p = placementFromPoints(pts[0], pts[1], pts[2]);
                 setCorner({ ...pickingCorner.current, placement: { ...p, heading: +p.heading.toFixed(8), turn: +p.turn.toFixed(8) } });
+              } else if (tool === 'refuge_area' && pickingSpace.current) {
+                const settings=pickingSpace.current;
+                pickingSpace.current=null;
+                setSpace({data:auditInput(elements,simStore.doc,simStore.getResults()),
+                  settings:{...settings,boundary:pts.length?pts:settings.boundary}});
               } else if (tool === 'refuge_area' && pickingRefuge.current) {
                 const draft = pickingRefuge.current;
                 pickingRefuge.current = null;
@@ -1092,7 +1131,7 @@ export default function App() {
                   else setPanelHidden(false);
                 }}
                 onEditCorner={el => { setDrawer(false); setCorner(newCorner(el)); }}
-                onEditRefuge={el => openRefuge(false,el)}
+                onEditRefuge={el => el.refuge?.fromJunction ? openSpace() : openRefuge(false,el)}
                 onSimulatePath={handleSimulateSmartPath}
                 onSaveHistory={handleSaveHistoryBeforeDrag}
                 selectedAnchorIndices={selectedAnchorIndices}
@@ -1325,6 +1364,7 @@ export default function App() {
       <RibbonGroup title="路口設計">
         <RibbonButton id="design-intersection" label="十字路口" icon={<Waypoints />} onClick={() => setDesigning(true)} />
         <RibbonButton id="design-corner" label="三心曲線" icon={<CornerDownRight />} active={activeTool === 'three_center_curve'} onClick={() => setCorner(newCorner())} />
+        <RibbonButton id="design-space" label="全路口差集" title="從整個路口扣除所有車流，逐區檢討未掃掠空間" icon={<ScanLine/>} onClick={() => openSpace()} />
         <RibbonButton id="design-refuge" label="庇護島" title="依車輛軌跡圈選未掃掠範圍" icon={<Shield />} active={activeTool === 'refuge_area'} onClick={() => openRefuge()} />
         <RibbonButton id="design-street" label="街道規劃" icon={<Footprints/>} title="由建築線和車輛掃掠推算人行道" onClick={()=>setStreet(true)} />
         <RibbonButton id="design-audit" label="全圖淨距" icon={<ScanLine/>} title="檢查全圖實體與車身掃掠，預覽退讓建議" onClick={()=>openAudit()} />
@@ -1596,7 +1636,7 @@ export default function App() {
           {canvasAreaEl}
           {arrowBar}
           {isCad && !startHidden && autosaveReady && !autosaveOffer && !presets.length && !elements.length && !bgImage && !sim.doc.paths.length && activeTool === 'select' && (
-            <StartDrawing audit={canDemo ? ()=>openAudit(true) : undefined} street={()=>setStreet(true)} create={() => setDesigning(true)} dutch={() => setDutch(true)} dismiss={() => setStartHidden(true)}
+            <StartDrawing whole={canDemo ? ()=>openSpace(true):undefined} curve={canDemo ? ()=>openAudit(true,true) : undefined} audit={canDemo ? ()=>openAudit(true) : undefined} street={()=>setStreet(true)} create={() => setDesigning(true)} dutch={() => setDutch(true)} dismiss={() => setStartHidden(true)}
               open={() => fileInputRef.current?.click()} sample={() => openRefuge(true)} />
           )}
         </div>
@@ -1638,9 +1678,10 @@ export default function App() {
         if (refuge.original) selectItems([refuge.original]);
         setRefuge(null);
       }}
-        onExport={csv => downloadBlob(new Blob([csv], { type:'text/csv;charset=utf-8' }), `${projectFileBase()}_庇護島比較.csv`)}
+        onExport={(csv,outline) => downloadBlob(new Blob([csv], { type:'text/csv;charset=utf-8' }), `${projectFileBase()}_${outline?'輪廓座標':'庇護島比較'}.csv`)}
         onSim={() => { setRefuge(null); handleModeChange('simulation'); }}
         onDraw={draft => {
+          pickingSpace.current = null;
           pickingRefuge.current = draft;
           setRefuge(null);
           selectItems([]);
@@ -1651,7 +1692,25 @@ export default function App() {
           if (!sim.doc.settings.display.showInCad) simStore.setDisplay({ showInCad: true });
           setRefuge(null);
         }} />}
-      {audit && <ClearanceAudit input={audit} canDemo={canDemo} hidden={hiddenLayers} projectName={projectName}
+      {space && <JunctionSpace initial={space} minimum={brief.waiting?targetDiameter(brief.waiting):undefined}
+        onClose={()=>setSpace(null)} onSim={()=>{setSpace(null);handleModeChange('simulation')}}
+        onCsv={csv=>downloadBlob(new Blob([csv],{type:'text/csv;charset=utf-8'}),projectFileBase()+'_全路口差集.csv')}
+        onDraw={s=>{pickingRefuge.current=null;pickingSpace.current=s;setSpace(null);selectItems([]);setActiveTool('refuge_area')}}
+        onSave={(s,items)=>{
+          if (space.data.elements!==elements) return;
+          setBrief(prev=>({...prev,space:s}));
+          if (items.length) {
+            saveHistory(elements);
+            setElements(prev=>[...prev,...items]);
+            selectItems([]);
+            // 用邊界決定視野，避免長引道縮小路口，並保持新島的曲線輪廓清晰。
+            setFitSelection([{type:'BuildingLine',id:'space-view',points:s.boundary}]);
+            setHiddenLayers(prev=>prev.filter(k=>k!=='refuge'));
+          }
+          setSpace(null);
+          showToast(items.length?'已建立 '+items.length+' 座曲線島，請核對通行及等候空間。':'已保留路口範圍與分區註記。','success');
+        }}/>}
+      {audit && <ClearanceAudit rule={brief.waiting} onRule={waiting=>setBrief(previous=>({...previous,waiting}))} input={audit} canDemo={canDemo} hidden={hiddenLayers} projectName={projectName}
         onClose={()=>setAudit(null)} onAction={action=>{
           if (action==='demo') {openAudit(true);return;}
           setAudit(null);

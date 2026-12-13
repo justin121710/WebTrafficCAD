@@ -40,7 +40,7 @@ export function replaceRefuge(original: IslandElement, next: RefugeSnapshot): Is
 
 export function sameDesign(current: IslandElement, next: IslandElement) {
   const compare = ({ points, cpLeft, cpRight, refuge }: IslandElement) => JSON.stringify({
-    points, cpLeft, cpRight, boundary:refuge?.boundary, clearance:refuge?.clearance, radius:refuge?.radius ?? 0,
+    points, cpLeft, cpRight, curve:refuge?.curve, rollingRadius:refuge?.rollingRadius, boundary:refuge?.boundary, clearance:refuge?.clearance, radius:refuge?.radius ?? 0,
     sourceKeys:refuge?.sourceKeys, sources:refuge?.sources, excludedKeys:refuge?.excludedKeys ?? [],
   });
   return compare(current) === compare(next);
@@ -87,4 +87,30 @@ export function refugeComparisonCsv(comparison: RefugeComparison, name: string) 
     ['兩案均依目前可見且完成的軌跡檢核。未掃掠空間仍須檢查行人動線與適用規範。'],
   ];
   return '\ufeff' + lines.map(r => r.join(',')).join('\r\n');
+}
+
+/** 供圖面放樣比對。完整軌跡與車種仍以同版專案 JSON 為準。 */
+export function outlineCsv(item:IslandElement) {
+  const design=item.refuge!;
+  const quote=(s:string)=>'"'+(/^\s*[=+@-]/.test(s)?"'":'')+s.replaceAll('"','""')+'"';
+  const rows:(string|number)[][]=[
+    ['庇護島輪廓','公尺，圖面座標，末點連回首點。請保留同版專案 JSON 供重算。'],
+    ['圖元識別碼',quote(item.id||'未套用候選')],
+    ['演算法',design.curve??'傳統圓角'],['掃掠外加淨距 (m)',design.clearance],
+    ['島頭圓角上限 (m)',design.radius??0],['實際滾圓半徑 (m)',design.rollingRadius??''],
+    ['輪廓面積 (m²)',areaOf(item.points).toFixed(6)],
+    ['來源順序','路徑與車種','組合識別碼'],
+    ...design.sources.map((s,i)=>[i+1,quote(s),quote(design.sourceKeys?.[i]??'')]),
+    ['輪廓','點號','X (m)','Y (m)','沿邊累距 (m)'],
+  ];
+  const trace=(label:string,points:Point2D[])=>{
+    let station=0;
+    points.forEach((p,i)=>{
+      if (i) station+=dist(points[i-1],p);
+      rows.push([label,i+1,p.x.toFixed(9),p.y.toFixed(9),station.toFixed(6)]);
+    });
+  };
+  trace('原始邊界',design.boundary??[]);
+  trace('重算輪廓',item.points);
+  return '\ufeff'+rows.map(row=>row.join(',')).join('\r\n')+'\r\n';
 }

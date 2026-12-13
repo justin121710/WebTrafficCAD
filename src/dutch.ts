@@ -1,3 +1,4 @@
+import { capsule,DEFAULT_ISLAND_RADIUS } from './islandCurve';
 import { getPathOffsetCurves } from './geometry';
 import { areaOf, boundaryError } from './refuge';
 import { newId } from './simulation/model';
@@ -64,7 +65,18 @@ function cornerShape(o: DutchOptions): Pt[] {
   return pts;
 }
 
-export function dutchError(o:DutchOptions) {
+/** 範本座標中的四條街廓折線。x,y 是街角兩個分量的絕對值，endX、endY 固定圖面端點。 */
+export interface BlockFrame {x:number;y:number;endX:number;endY:number}
+export function blockFrame(o:DutchOptions):BlockFrame {
+  const x=arm(o,1).h+o.setback+o.track,y=arm(o,0).h+o.setback+o.track;
+  const reach=1.45+o.walk+1.2+(o.left.some(Boolean)?Math.max(40,o.storage+o.taper+15):35);
+  return {x:x+o.frontage,y:y+o.frontage,endX:x+reach,endY:y+reach};
+}
+export function blockGaps(o:DutchOptions,frame:BlockFrame) {
+  return {ew:frame.y-arm(o,0).h-o.setback-o.track,ns:frame.x-arm(o,1).h-o.setback-o.track};
+}
+
+export function dutchError(o:DutchOptions,frame?:BlockFrame) {
   if (!Array.isArray(o.left) || o.left.length!==4 || o.left.some(v=>typeof v!=='boolean')) return '請確認四個進口的左轉車道配置。';
   for (const [key,label,lo,hi] of dutchFields) {
     if (['pocket','storage','taper'].includes(key) && !o.left.some(Boolean)) continue;
@@ -74,7 +86,14 @@ export function dutchError(o:DutchOptions) {
   }
   if (o.median>0 && o.median<1) return '請將中央分隔寬設為 0 或至少 1 m，以容納範本的島頭。';
   if (o.bikeRadius < o.track/2+1) return '自行車轉彎內緣空間不足。請增加自行車轉彎半徑或縮小自行車道寬。';
-  if (o.frontage>0 && o.frontage<=(o.bikeRadius-o.track/2)*(1-Math.SQRT1_2)+0.02)
+  const minimum=(o.bikeRadius-o.track/2)*(1-Math.SQRT1_2)+0.02;
+  if (frame) {
+    const {ew,ns}=blockGaps(o,frame);
+    if (![frame.x,frame.y,frame.endX,frame.endY].every(Number.isFinite) || frame.endX<=frame.x || frame.endY<=frame.y)
+      return '固定建築線的範圍無效，請重新選取。';
+    if (Math.min(ew,ns)<=minimum) return '固定的示意建築線與自行車道空間不足。請減少退縮、調整車道或解除固定。';
+  }
+  if (!frame && o.frontage>0 && o.frontage<=minimum)
     return '示意建築線會侵入自行車彎道。請加大外距，或設為 0 自行繪製。';
   const shape = cornerShape(o);
   if (boundaryError(shape) || areaOf(shape)<0.25)
@@ -98,10 +117,10 @@ export function dutchMetrics(o:DutchOptions) {
   return {rows,cornerArea:areaOf(cornerShape(o)),medians:rows.filter(r=>r.island>0).length};
 }
 
-export function dutchPlan(o:DutchOptions) {
-  const problem = dutchError(o);
+export function dutchPlan(o:DutchOptions,frame?:BlockFrame) {
+  const problem = dutchError(o,frame);
   if (problem) throw new RangeError(problem);
-  const plan: CadElement[] = [];
+  const plan: CadElement[] = [], crossings: CadElement[] = [];
   const { lane,track:w,setback:s,walk,bikeRadius:r } = o;
   const corner = cornerShape(o);
   const a = s+w/2, b = s+w;
@@ -119,7 +138,7 @@ export function dutchPlan(o:DutchOptions) {
     };
     const refuge = (templateRole:'corner'|'median', points:Pt[]) => {
       plan.push({type:'island', id:newId('refuge'), points, hasHatching:false, laneWidth:0, designVehicle:'passenger',
-        refuge:{templateRole,sources:[],sourceKeys:[],clearance:0.3,boundary:points.map(p=>({...p}))}});
+        refuge:{templateRole,curve:'rolling-v1',radius:DEFAULT_ISLAND_RADIUS,sources:[],sourceKeys:[],clearance:0.3,boundary:points.map(p=>({...p}))}});
     };
     const divider = (points:Pt[]) => plan.push({id:newId('divider'),type:'Sidewalk',separator:true,points});
     const cycle = (points:Pt[]): BicycleLaneElement => {
@@ -152,8 +171,12 @@ export function dutchPlan(o:DutchOptions) {
     if (island>0) {
       const left = v+0.45, right = near-0.25;
       const cut = Math.min(0.5,island*0.3,(right-left)*0.3);
-      refuge('median',[pt(left,-m+cut),pt(left+cut,-m),pt(right-cut,-m),pt(right,-m+cut),
-        pt(right,inner-cut),pt(right-cut,inner),pt(left+cut,inner),pt(left,inner-cut)]);
+      refuge('median',capsule(left,right,-m,inner).map(p=>pt(p.x,p.y)));
+      // 自行車穿越帶隔開島頭和人行等候面。保留完整行穿線寬，不與後方分隔帶重疊。
+      const nose=outer+1.2, chamfer=0.2;
+      crossings.push({id:newId('median-wait'),type:'Sidewalk',landing:true,medianLanding:true,points:[
+        pt(nose,-m+chamfer),pt(nose+chamfer,-m),pt(padEnd,-m),pt(padEnd,inner),
+        pt(nose+chamfer,inner),pt(nose,inner-chamfer)]});
       // 單向加設時只縮減該進口的中央島寬，對向出口邊線不變。
       divider([pt(padEnd,-m+cut),pt(padEnd+cut,-m),pt(far,-m),pt(far,m),
         ...(extra ? [pt(taperEnd,m),pt(taperEnd,inner)] : []),pt(padEnd+cut,inner),pt(padEnd,inner-cut)]);
@@ -199,10 +222,23 @@ export function dutchPlan(o:DutchOptions) {
     if (island>0) { crossing(-h,-m); crossing(inner,h); } else crossing(-h,h);
     segment('stop_line',pt(stop,inner),pt(stop,h));
     // 四個獨立、可改繪的示意街廓。與自行車道最外緣的水平／垂直距離由使用者給定。
-    if (o.frontage>0) {
-      const d=b+o.frontage, extent=b+1.45+walk+1.2+length;
-      plan.push({type:'BuildingLine',id:newId('block'),points:[local(extent,d),local(d,d),local(d,extent)]});
+    if (frame || o.frontage>0) {
+      const block=frame??blockFrame(o);
+      const {x,y,endX,endY}=block;
+      const corners=k%2 ? [pt(endY,x),pt(y,x),pt(y,endX)] : [pt(endX,y),pt(x,y),pt(x,endY)];
+      plan.push({type:'BuildingLine',id:newId('block'),points:corners});
     }
   }
-  return plan;
+  return plan.concat(crossings);
+}
+
+// 用四面示意建築線和四條停止線界定路口，教學起始圖不設任何實體島頭。
+export function wholeJunctionPlan() {
+  const base=dutchCases[0].options,frame=blockFrame(base);
+  const items=dutchPlan({...base,setback:6.5},frame).filter(e=>e.type!=='island'||!e.refuge);
+  const stops=items.filter((e):e is LineElement=>e.type==='stop_line').flatMap(e=>e.points!);
+  const x=Math.max(...stops.map(p=>p.x)), y=Math.max(...stops.map(p=>p.y)),a=frame.x,b=frame.y;
+  const boundary=[[-a,-y],[a,-y],[a,-b],[x,-b],[x,b],[a,b],[a,y],[-a,y],[-a,b],[-x,b],[-x,-b],[-a,-b]]
+    .map(([x,y])=>({x:+x.toFixed(6),y:+y.toFixed(6)}));
+  return {items,boundary};
 }

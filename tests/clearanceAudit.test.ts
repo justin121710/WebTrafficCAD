@@ -18,7 +18,7 @@ const makeInput=(points:Point2D[],elements:CadElement[]=[pad]):AuditInput=>({
   ]}],
 });
 
-test('八組教學車流同時檢查三十二項實體，六座島體及兩處等候區退讓後重算',()=>{
+test('八組教學車流同時檢查三十六項實體，六座島體及兩處等候區退讓後重算',()=>{
   const {doc}=junctionExample(),st=new SimStore();
   st.load(doc);
   const originals=dutchPlan(dutchCases[0].options);
@@ -26,10 +26,10 @@ test('八組教學車流同時檢查三十二項實體，六座島體及兩處�
   const input=auditInput(originals,doc,st.getResults());
   assert.equal(input.paths.length,8);
   const report=runAudit(input);
-  assert.equal(report.rows.length,32);
-  assert.equal(report.rows.filter(r=>r.kind==='intrusion').length,6);
-  assert.equal(report.rows.filter(r=>r.kind==='clearance').length,2);
-  assert.equal(report.rows[0].proposal!.area.toFixed(3),'10.748');
+  assert.equal(report.rows.length,36);
+  assert.equal(report.rows.filter(r=>r.kind==='intrusion').length,4);
+  assert.equal(report.rows.filter(r=>r.kind==='clearance').length,4);
+  assert.equal(report.rows[0].proposal!.area.toFixed(3),'10.263');
   assert.equal(report.rows.filter(r=>r.label==='行人等候區' && r.hits.length)[0].minimum!.toFixed(3),'0.201');
   const modified=auditReplacements(report,report.rows.map(r=>r.id));
   assert.equal(modified.length,8);

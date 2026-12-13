@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bike, X } from 'lucide-react';
-import { approaches, dutchCases, dutchError, dutchFields, dutchMetrics, dutchPlan, type DutchOptions } from '../dutch';
+import { blockFrame,blockGaps,type BlockFrame,approaches, dutchCases, dutchError, dutchFields, dutchMetrics, dutchPlan, type DutchOptions } from '../dutch';
 import { besideDrawing, drawingShapes, placeDrawing } from '../placement';
 import { primitivesBounds } from '../markings';
 import { renderPrimitives } from '../renderPrimitives';
@@ -36,14 +36,16 @@ export function DutchDesigner({ elements, onApply, onClose }: {
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [o,change] = useState<DutchOptions>(dutchCases[0].options);
+  const [frame,fixFrame]=useState<BlockFrame>();
   const [detail,setDetail] = useState(true);
   useEffect(() => {
     const el = ref.current!;
     el.showModal();
     return () => el.close();
   },[]);
-  const error = dutchError(o);
-  const plan = useMemo(() => error ? [] : dutchPlan(o),[o,error]);
+  const error = dutchError(o,frame);
+  const gaps=frame && blockGaps(o,frame);
+  const plan = useMemo(() => error ? [] : dutchPlan(o,frame),[o,error,frame]);
   const metrics = error ? null : dutchMetrics(o);
   const existing = useMemo(() => drawingShapes(elements),[elements]);
   function apply() {
@@ -74,13 +76,22 @@ export function DutchDesigner({ elements, onApply, onClose }: {
               className="mt-1 w-full rounded border border-white/15 bg-black/25 px-2 py-1 text-sm font-mono invalid:border-red-400"/>
           </label>)}
         </div>
-        <div className="grid grid-cols-2 gap-2 items-end">
+        <div className="rounded-md border border-white/15 p-3 space-y-2">
+          <label className="flex gap-2 items-center text-teal-200">
+            <input type="checkbox" className="accent-teal-300" checked={!!frame} disabled={!frame && (o.frontage===0 || !!error)}
+              onChange={e=>fixFrame(e.target.checked?blockFrame(o):undefined)}/>固定示意建築線
+          </label>
+          {gaps ? <>
+            <p id="block-gaps">自行車道外距　東西向 {Number.isFinite(gaps.ew)?n(gaps.ew):'—'} m　南北向 {Number.isFinite(gaps.ns)?n(gaps.ns):'—'} m</p>
+            <p className="text-slate-400">調整路幅與穿越退縮時維持四面示意街廓。解除後恢復共用外距。僅限本次範本。</p>
+          </> : <div className="grid grid-cols-2 gap-2 items-end">
           <label>{dutchFields[9][1]}
             <input type="number" min={0} max={15} step="any" required value={Number.isFinite(o.frontage) ? o.frontage : ''}
               onChange={e=>change({...o,frontage:e.target.valueAsNumber})}
               className="mt-1 w-full rounded border border-white/15 bg-black/25 px-2 py-1 text-sm font-mono invalid:border-red-400"/>
           </label>
           <p className="text-slate-300">由自行車道外緣量至示意街廓。設 0 可自行繪製。</p>
+          </div>}
         </div>
         <fieldset className="rounded-md border border-white/15 px-3 pb-3">
           <legend className="px-1 text-teal-200">左轉附加車道</legend>
@@ -105,7 +116,7 @@ export function DutchDesigner({ elements, onApply, onClose }: {
             </tr>)}</tbody>
           </table>
           <p>每座轉角島約 <b className="text-teal-200">{n(metrics.cornerArea)} m²</b>　中央庇護島 {metrics.medians} 座</p>
-          <p className="text-slate-400">單段只計機動車道，分段需確認中央空間能等候。退縮由相交車道邊線量至自行車穿越帶近緣。</p>
+          <p className="text-slate-400">中央等候區在兩段行穿線之間，與自行車穿越帶另一側的島頭分開量測。單段只計機動車道。退縮由相交車道邊線量至自行車穿越帶近緣。</p>
         </div>}
         <details className="text-slate-300 leading-relaxed">
           <summary className="cursor-pointer text-teal-200 py-1">荷蘭案例與適用限制</summary>

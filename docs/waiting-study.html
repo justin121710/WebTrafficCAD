@@ -1,0 +1,40 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8">
+<title>固定街廓下的穿越退縮比較｜WebTrafficCAD</title>
+<style>
+@page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;font:10.5pt/1.68 "Noto Sans CJK TC",sans-serif;color:#203642}
+article{width:210mm;height:296mm;padding:14mm 15mm 16mm;position:relative}
+header,footer{display:flex;align-items:center;justify-content:space-between;color:#48636e;font-size:9pt}
+header{border-top:4px solid #087b70;padding-top:2mm}header b,b{color:#106c62}
+footer{position:absolute;bottom:10mm;left:15mm;right:15mm;padding-top:2mm;border-top:1px solid #b8c8cd}
+h1{font-size:22pt;line-height:1.3;margin:5mm 0 2.5mm;color:#123241}
+h2{font-size:13pt;margin:5mm 0 2mm;color:#123241}p{margin:1.5mm 0 2mm}
+main{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin:5mm 0 2mm}figure{margin:0}
+img{width:100%;display:block;border-radius:2mm}figcaption{font-size:10pt;margin-top:1.5mm;font-weight:600}
+small{display:block;font-size:9pt;color:#4d6873}table{width:100%;border-collapse:collapse;font-size:10pt}
+th{background:#e3f2f0;color:#174e4a}td,th{padding:1.45mm 2mm;border-bottom:1px solid #cddbdd;text-align:left}
+aside{margin:4mm 0 0;border-left:1.2mm solid #d5903b;background:#fff4e5;padding:3mm 4mm;color:#72411d;font-size:10pt}
+</style>
+<article>
+<header><b>WebTrafficCAD　／　街道設計練習</b><span>荷式保護路口　·　平面配置比較</span></header>
+<h1>固定建築線，穿越帶可以退多遠？</h1>
+<p>兩案採相同街廓、車道與八條小客車前軸路徑。調整自行車穿越帶的退縮，連動島頭、行穿線、停止線與左轉車道位置。比較車身外加 0.30 m 淨距後，島體還能保留的空間。</p>
+<main>
+<figure><img src="{{shortTurn}}" alt="退縮五公尺後的島頭試放"><figcaption style="color:#99421e">A　退縮 5.0 m　／　直徑差約 99 mm</figcaption></figure>
+<figure><img src="{{longTurn}}" alt="退縮六點五公尺後的島頭試放"><figcaption style="color:#076a60">B　退縮 6.5 m　／　直徑餘裕 42 mm</figcaption></figure>
+</main>
+<small>兩圖均為 10 號中央島頭的裁切試算，圖上附比例尺。白實線為可容納圓，長虛線為試放淨圓，點線含邊緣留設。中央島頭在自行車穿越帶內側，行人分段穿越的中央等候區另行量測。</small>
+<h2>同一試放條件下的取捨</h2>
+<table>
+<tr><th>檢核項目</th><th>A　基準方案</th><th>B　增加退縮</th></tr>
+<tr><td>自行車道外緣至建築線</td><td>4.50 m</td><td>3.00 m</td></tr>
+<tr><td>裁切前車流侵入／淨距不足</td><td>4 處／4 處</td><td>4 處／2 處</td></tr>
+<tr><td>10、26 號島頭裁切後可容納直徑</td><td>2.301 m</td><td>2.442 m</td></tr>
+<tr><td>四處中央等候區最小車身淨距</td><td>約 0.306 m</td><td>約 0.362 m</td></tr>
+<tr><td>12、28 號路側等候區的行穿線共邊</td><td>裁切後 2.223 m</td><td>保留全寬 3.500 m</td></tr>
+<tr><td>套用試放條件可裁切／暫停</td><td>4 處／4 處</td><td>6 處／0 處</td></tr>
+</table>
+<h2>如何複查</h2>
+<p>在「荷式保護路口」選主次道路，勾選「固定示意建築線」後改變穿越退縮。要複查車流，開啟 examples 內的 dutch-before.json 或 dutch-setback-before.json，選「全圖淨距 → 等候空間」，兩案均以淨圓直徑 2.00 m、單側留設 0.20 m 試放，合計需容納 2.40 m，並勾選「保留行穿線全寬銜接」。</p>
+<aside>這些試算值僅供比較。B 案壓縮自行車道外側空間，仍需評估行人繞行、有效淨寬、出入口、視距、號誌及轉向大型車。單一位置可放入圓，無法證明整段路徑可通行。</aside>
+<footer><span>右側通行　／　正交四岔　／　小客車教學路徑</span><span>01　／　01</span></footer>
+</article></html>

@@ -6,7 +6,7 @@
  * 不檢查：停止線、行人穿越道、車道虛線、穿越虛線、網狀線、標字、指向線等——正常轉彎本來就會越過。
  */
 import { CadElement } from '../types';
-import { getElementPrimitives, MARKING_NAMES } from '../markings';
+import { getElementPrimitives, MARKING_NAMES, refugeLabel } from '../markings';
 import { Obstacle } from './analysis';
 import { bboxOf } from './geom';
 import { Pt } from './model';
@@ -28,7 +28,7 @@ export function buildObstacles(elements: CadElement[], opts: ObstacleOptions): O
   const out: Obstacle[] = [];
   elements.forEach(el => {
     const t = el.type as string;
-    const label = el.type === 'Sidewalk' && el.landing ? '行人等候區' : el.type === 'Sidewalk' && el.separator ? '實體分隔帶' : MARKING_NAMES[t] || t;
+    const label = el.type === 'Sidewalk' && el.landing ? (el.medianLanding ? '中央等候區' : '行人等候區') : el.type === 'Sidewalk' && el.separator ? '實體分隔帶' : MARKING_NAMES[t] || t;
     try {
       if (t === 'BuildingLine') {
         getElementPrimitives(el).forEach((p, k) => {
@@ -47,7 +47,7 @@ export function buildObstacles(elements: CadElement[], opts: ObstacleOptions): O
         const refuge = el.type === 'island' && !!el.refuge;
         const hard = refuge || opts.islandIsHard;
         out.push({
-          id: `${el.id}#0`, elementId: el.id, label: el.type === 'island' && el.refuge?.templateRole === 'corner' ? '轉角保護島' : refuge ? '行人庇護島' : hard ? '槽化島' : '槽化線', kind: hard ? 'hard' : 'soft',
+          id: `${el.id}#0`, elementId: el.id, label: el.type==='island' && el.refuge ? refugeLabel(el.refuge) : hard ? '槽化島' : '槽化線', kind: hard ? 'hard' : 'soft',
           segs: segsOf(prim.pts, true), polygon: hard ? prim.pts : undefined, bbox: bboxOf(prim.pts),
         });
       } else if (SOFT_LINE_TYPES.has(t)) {

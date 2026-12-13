@@ -1,3 +1,4 @@
+import { refugeLabel } from './markings';
 import { areaOf } from './refuge';
 import { checkClearance, clearanceViolation, CLEARANCE_RANGE } from './simulation/analysis';
 import { bboxOf, bboxOverlap, dist, segmentsIntersect } from './simulation/geom';
@@ -99,7 +100,7 @@ export function refugeReportHtml(review: RefugeReview, title: string, date = new
     @media screen and (max-width:740px){body{margin:12px}th,td{padding:4px;font-size:12px}}
   </style></head><body>
   <header><b>WebTrafficCAD　／　道路設計</b><span>${date.toISOString().slice(0,16).replace('T',' ')} UTC</span></header>
-  <h1>${island.refuge?.templateRole === 'corner' ? '轉角保護島' : '行人庇護島'}淨距檢核</h1><p>${esc(title)}　·　${esc(island.id)}</p>
+  <h1>${refugeLabel(island.refuge)}淨距檢核</h1><p>${esc(title)}　·　${esc(island.id)}</p>
   <section><div>島體面積<strong>${invalid ? '無效' : areaOf(polygon).toFixed(3)+' m²'}</strong></div>
   <div>周長<strong>${invalid ? '無效' : perimeter.toFixed(3)+' m'}</strong></div><div>要求淨距<strong>${required.toFixed(3)} m</strong></div>
   <div>可量測組數<strong>${rows.filter(r=>r.usable).length} 組</strong></div>

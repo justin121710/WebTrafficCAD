@@ -21,9 +21,9 @@ test('沿用圈選範圍重算、比較、儲存、復原重做和換回前版�
   await expect(cad.field('掃掠外加淨距 (m)')).toHaveValue('0.6');
   await inner.click();
   const compare = page.locator('#refuge-comparison');
-  await expect(compare).toContainText('-9.936');
+  await expect(compare).toContainText('-9.978');
   const csv = await cad.download(cad.button('比較表 CSV'));
-  expect(csv).toContain('面積 (m²),63.176,53.24,-9.936');
+  expect(csv).toContain('面積 (m²),62.78,52.803,-9.978');
   expect(csv).toContain('0.300 m,0.601 m');
   await update.click();
   const changed = await cad.project();
@@ -40,7 +40,7 @@ test('沿用圈選範圍重算、比較、儲存、復原重做和換回前版�
   await page.locator('#layer-select-refuge').click();
   await page.locator('#edit-refuge').click();
   await cad.button('與前版比較').click();
-  await expect(compare).toContainText('+9.936');
+  await expect(compare).toContainText('+9.978');
   await expect(cad.dialog.getByRole('img',{name:'現況和前版島形套疊'})).toBeVisible();
   await cad.button('換回前版').click();
   const restored = await cad.elements();

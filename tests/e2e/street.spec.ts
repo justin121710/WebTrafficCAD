@@ -25,7 +25,7 @@ test('荷式路口可按進口調整附加車道，保留島、漸變段、建�
   expect(await cad.elements()).toEqual(items);
   await page.locator('#ribbon-tab-output').click();
   const dxf=await cad.download(page.locator('#export-dxf-btn'));
-  for (const layer of ['PAVE-REFUGE','PAVE-BICYCLE','PAVE-SEPARATOR','REF-BUILDING-LINE','MARK-CHANNELIZATION'])
+  for (const layer of ['PAVE-REFUGE','PAVE-MEDIAN-WAIT','PAVE-BICYCLE','PAVE-SEPARATOR','REF-BUILDING-LINE','MARK-CHANNELIZATION'])
     expect(dxf.includes(layer)).toBeTruthy();
 });
 

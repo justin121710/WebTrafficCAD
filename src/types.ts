@@ -57,6 +57,7 @@ export interface LineElement extends BaseElement {
   separator?: boolean;
   /** 範本的獨立等候區，與一般人行道、實體分隔帶分開處理。 */
   landing?: boolean;
+  medianLanding?: true;
   landingCut?: { clearance:number; sourceKeys:string[]; sources:string[]; previous:Point2D[] };
   walkSource?: {lineId:string; side:1|-1; depth:number; clearance:number; sources:string[]};
   type: 'guideline' | 'yellow_double' | 'white_double' | 'white_dashed' | 'yellow_dashed' | 'white_solid' | 'crossing_dashed' | 'stop_line' | 'yield_line' | 'Sidewalk' | 'reversible_lane' | 'red_solid' | 'yellow_solid';
@@ -97,6 +98,9 @@ export interface ThreeCenterCurveElement extends BaseElement {
 }
 
 export interface RefugeDesign {
+  fromJunction?:boolean;
+  curve?:'rolling-v1';
+  rollingRadius?:number;
   templateRole?: 'corner' | 'median';
   clearance: number;
   radius?: number;

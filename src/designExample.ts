@@ -50,3 +50,16 @@ export function junctionExample() {
   const notes='教學路徑僅涵蓋四向直行、東西側進口左右轉。假設前軸右轉半徑 8 m、左轉半徑 10 m，僅用小客車。請另核對未納入的方向、車種、標線、等候及穿越衝突。';
   return {doc,notes};
 }
+
+// 四向各直、左、右。軌跡沿用主次道路車道中心。與 8 條的局部退讓練習分開。
+export function wholeJunctionPaths() {
+  const {doc}=junctionExample();
+  for (const s of [1,-1]) for (const left of [true,false]) {
+    const y=left?-4.3:4.3, R=left?10:8;
+    const i=doc.paths.length;
+    doc.paths.push({id:'example-'+i,name:(s===1?'北側':'南側')+(left?'左轉':'右轉'),
+      color:PATH_COLORS[i%PATH_COLORS.length],vehicleIds:['aashto-p'],visible:true,locked:false,drive:{...DEFAULT_DRIVE},
+      source:{kind:'polyline',nodes:[[-2.8,33],[-2.8,y],[left?33:-33,y]].map(([x,y])=>({p:{x:x*s,y:y*s},R,Ls:0}))}});
+  }
+  return doc;
+}

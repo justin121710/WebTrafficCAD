@@ -26,6 +26,7 @@ test('兩種範本與極端尺寸保留曲線、自行車、中央島、等候�
     assert.equal(obstacles.length,pads.length+islands.length+4);
     const rows=computeQuantities(items);
     assert.equal(rows.find(x=>x.key==='Sidewalk')?.count,8);
+    assert.equal(rows.find(x=>x.key==='medianLanding')?.count??0,dutchMetrics(o).medians);
     assert.equal(rows.find(x=>x.key==='refuge')?.count,4+dutchMetrics(o).medians);
     const reserved=reservedSurfaces(items);
     for (const [i,a] of reserved.entries()) {

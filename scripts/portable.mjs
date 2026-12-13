@@ -29,11 +29,12 @@ for (const worker of workers) {
 const js = [...workerUrls, code].join('\n').replace(/<\/script/gi, '<\\/script');
 const css = await asset(styles[0]);
 const icon = (await readFile(join(dist, 'favicon.svg'))).toString('base64');
-const dependencies = ['react','react-dom','scheduler','lucide-react','polygon-clipping','robust-predicates','splaytree','tailwindcss'];
+const dependencies = ['react','react-dom','scheduler','lucide-react','polygon-clipping','robust-predicates','splaytree','tailwindcss','clipper-lib'];
 const notices = (await Promise.all(dependencies.map(async name => {
   const dir = join(root, 'node_modules', name);
   const meta = JSON.parse(await read(join(dir, 'package.json')));
-  const license = name === 'splaytree' ? (await read(join(dir,'Readme.md'))).split('## License').at(-1)
+  const license = name === 'clipper-lib' ? await read(join(root,'docs/clipper-notices.txt')) :
+    name === 'splaytree' ? (await read(join(dir,'Readme.md'))).split('## License').at(-1)
     : await read(join(dir, name === 'polygon-clipping' ? 'LICENSE.md' : 'LICENSE'));
   return name + ' ' + meta.version + '\n' + license.trim();
 }))).join('\n\n');

@@ -1,3 +1,4 @@
+import {validRule} from './waiting';
 import type { Point2D } from './types';
 
 const point = (p: Point2D) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
@@ -6,6 +7,9 @@ const polygon = (p: unknown) => Array.isArray(p) && p.length >= 3 && p.every(poi
 const strings = (v: unknown) => Array.isArray(v) && v.every(s => typeof s === 'string');
 function validDesign(r: any) {
   return r && Number.isFinite(r.clearance) && r.clearance >= 0 &&
+    (r.fromJunction==null || typeof r.fromJunction==='boolean') &&
+    (r.curve == null || r.curve==='rolling-v1') &&
+    (r.rollingRadius==null || r.curve==='rolling-v1' && positive(r.rollingRadius) && r.rollingRadius<=r.radius+1e-8) &&
     (r.radius == null || (Number.isFinite(r.radius) && r.radius >= 0)) &&
     (r.templateRole == null || ['corner','median'].includes(r.templateRole)) &&
     strings(r.sources) && (r.sourceKeys == null || (strings(r.sourceKeys) && r.sourceKeys.length === r.sources.length)) &&
@@ -24,6 +28,14 @@ const paths = new Set(['guideline','yellow_double','white_double','white_dashed'
 // 驗證後才替換文件、清除復原堆疊或覆蓋自動暫存。舊線段仍支援 p1、p2。
 export function projectError(data: any): string {
   if (!Array.isArray(data?.cad?.elements)) return '找不到 CAD 圖面資料。';
+  if (data.cad.streetBrief?.waiting!=null && !validRule(data.cad.streetBrief.waiting)) return '等候空間的試放條件無效。';
+  const space=data.cad.streetBrief?.space;
+  if (space!=null && (!polygon(space.boundary) || !strings(space.built) ||
+      (space.diameter!=null&&(!Number.isFinite(space.diameter)||space.diameter<0.1||space.diameter>20)) || !Number.isFinite(space.gap) ||
+      space.gap<0 || space.gap>20 || !Number.isFinite(space.radius) || space.radius<0.01 || space.radius>20 ||
+      (space.choices!=null && (typeof space.choices!=='object' || Array.isArray(space.choices) ||
+       Object.values(space.choices).some(v=>typeof v!=='number' || !Number.isInteger(v) || v<1 || v>4)))))
+    return '全路口差集範圍或設定無效。';
   const ids = new Set<string>();
   for (const [i, el] of data.cad.elements.entries()) {
     const bad = `第 ${i + 1} 個物件`;
@@ -41,6 +53,8 @@ export function projectError(data: any): string {
         return bad + '的節點不足。';
     }
     if (el.type === 'three_center_curve' && ![el.R1,el.R2,el.R3].every(positive)) return bad + '的曲線半徑無效。';
+    if (el.medianLanding!=null && (el.medianLanding!==true || !el.landing || el.landingCut!=null))
+      return bad+'的中央等候區資料無效。';
     const cut=el.landingCut;
     if (el.landing != null && (typeof el.landing!=='boolean' || el.type!=='Sidewalk' || el.separator || el.walkSource))
       return bad+'的等候區資料無效。';

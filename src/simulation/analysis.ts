@@ -310,6 +310,11 @@ export function checkClearance(hulls: Hull[], obstacles: Obstacle[], bufferM: nu
       const hb = { minX: h.bbox.minX - margin, minY: h.bbox.minY - margin, maxX: h.bbox.maxX + margin, maxY: h.bbox.maxY + margin };
       for (const [a, b] of ob.segs) {
         if (Math.max(a.x, b.x) < hb.minX || Math.min(a.x, b.x) > hb.maxX || Math.max(a.y, b.y) < hb.minY || Math.min(a.y, b.y) > hb.maxY) continue;
+        // 曲線島緣由許多短弦組成。僅在包圍盒下界確定無法改善最小距離，
+        // 且不可能提早出現衝突或加深侵入時略過精算。
+        const bound=Math.max(obMin,ob.kind==='hard'?bufferM:0)+1e-8;
+        if (Math.max(a.x,b.x)<h.bbox.minX-bound || Math.min(a.x,b.x)>h.bbox.maxX+bound ||
+            Math.max(a.y,b.y)<h.bbox.minY-bound || Math.min(a.y,b.y)>h.bbox.maxY+bound) continue;
         const r = segVsConvex(a, b, h.pts);
         if (r.d < obMin) {
           obMin = r.d;
@@ -322,6 +327,7 @@ export function checkClearance(hulls: Hull[], obstacles: Obstacle[], bufferM: nu
       // 車體頂點落在人行道、槽化島內
       if (ob.polygon) {
         for (const p of h.pts) {
+          if (p.x<ob.bbox.minX || p.x>ob.bbox.maxX || p.y<ob.bbox.minY || p.y>ob.bbox.maxY) continue;
           if (pointInPolygon(p, ob.polygon)) {
             const d = distanceToPolygonEdges(p, ob.polygon);
             obMin = 0;

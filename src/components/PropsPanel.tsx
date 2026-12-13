@@ -1,3 +1,4 @@
+import { refugeLabel } from '../markings';
 import React, { useState } from 'react';
 import { cornerReport } from '../threeCenter';
 import { RefugeChecks } from '../ui/RefugeChecks';
@@ -354,7 +355,7 @@ export default function PropsPanel({
           <>
             <Section title="一般">
               <Row label="類型">
-                {el.type === 'Sidewalk' && el.landing ? <Val>行人等候區</Val> :
+                {el.type === 'Sidewalk' && el.landing ? <Val>{el.medianLanding?'中央等候區':'行人等候區'}</Val> :
                   el.type === 'Sidewalk' && el.walkSource ? <Val>建築線推算人行道</Val> :
                   el.type === 'Sidewalk' && el.separator ? <Val>實體分隔帶</Val> :
                   <Select id="line-type-select" value={el.type as string} options={LINE_TYPES.map(t => [t, LINE_LABELS[t]] as [string, string])} onChange={t => { onSaveHistory?.(); update({ type: t }); }} />}
@@ -513,13 +514,14 @@ export default function PropsPanel({
         if (island.refuge) {
           const poly = getElementPrimitives(island).find(pr => pr.kind === 'poly');
           return <>
-            <Section title={island.refuge.templateRole === 'corner' ? '轉角保護島' : island.refuge.templateRole === 'median' ? '中央庇護島' : '行人庇護島'}>
+            <Section title={refugeLabel(island.refuge)}>
               {layerRow(el)}
               <Row label="面積"><Val>{areaOf(poly?.pts ?? island.points).toFixed(3)} m²</Val></Row>
               {!!island.refuge.radius && <Row label="圓角上限"><Val>{m(island.refuge.radius, 3)}</Val></Row>}
               <Row label={island.refuge.sources.length ? "建立時淨距" : "預設檢核淨距"}><Val>{m(island.refuge.clearance, 3)}</Val></Row>
+              {island.refuge.rollingRadius && <Row label="實際滾圓"><Val>{m(island.refuge.rollingRadius,3)}</Val></Row>}
               <Row label="節點數"><Val>{island.points.length}</Val></Row>
-              <Actions><Btn primary id="edit-refuge" onClick={() => onEditRefuge(island)}>重新設計庇護島</Btn></Actions>
+              <Actions><Btn primary id="edit-refuge" onClick={() => onEditRefuge(island)}>{island.refuge?.fromJunction?'重算全路口差集':'重新設計庇護島'}</Btn></Actions>
               {island.previousRefuge && <Note>已保留前版，可在重新設計時比較或換回。</Note>}
               <Note>{island.refuge.sources.join('、') || '範本概念輪廓，尚未依車輛掃掠裁切。請完成軌跡後重新設計。'}</Note>
               <Note>島體隱藏後仍參與檢核，輪廓不隨軌跡自動改變。</Note>
@@ -533,6 +535,7 @@ export default function PropsPanel({
           <>
             <Section title={isGrid ? '網狀線' : '槽化線'}>
               {layerRow(el)}
+              {island.refuge.rollingRadius && <Row label="實際滾圓"><Val>{m(island.refuge.rollingRadius,3)}</Val></Row>}
               <Row label="節點數"><Val>{island.points.length}</Val></Row>
               {!isGrid && <Row label="顏色"><Seg value={(island.color || '#ffffff').toLowerCase() === '#ffffff' ? 'white' : 'yellow'} options={[['white', '白（同向分隔）'], ['yellow', '黃（對向分隔）']]} onChange={v => update({ color: v === 'white' ? '#ffffff' : '#FFCC00' })} /></Row>}
               {island.laneWidth ? <Row label="建議車道寬"><Val>{m(island.laneWidth)}</Val></Row> : null}

@@ -3,8 +3,9 @@ import type { IslandElement, Point2D as Pt } from '../types';
 import { newId, type SimDoc } from '../simulation/model';
 import type { ResultEntry } from '../simulation/store';
 import { bboxOf } from '../simulation/geom';
+import { DEFAULT_ISLAND_RADIUS } from '../islandCurve';
 import { boundaryError, findRefuges, type RefugeResult } from '../refuge';
-import { compareRefuges, omittedSources, refugeDesign, replaceRefuge, sameDesign } from '../refugeDesign';
+import { outlineCsv,compareRefuges, omittedSources, refugeDesign, replaceRefuge, sameDesign } from '../refugeDesign';
 import { reviewRefuge } from '../refugeReview';
 import { RefugeComparisonPanel, RefugeOverlay } from './RefugeComparison';
 
@@ -13,6 +14,7 @@ export interface RefugeDraft {
   original?: IslandElement;
   doc: SimDoc;
   radius?: number;
+  rolling?:boolean;
   entries: ResultEntry[];
   selected: string[];
   boundary: Pt[];
@@ -56,7 +58,7 @@ function CandidateMap({ boundary, result, selected, choose, current }: {
 
 export function RefugeDesigner({ initial, onDraw, onSim, onApply, onClose, onExport }: {
   initial: RefugeDraft; onDraw: (draft: RefugeDraft) => void; onSim: () => void;
-  onApply: (island: IslandElement) => void; onClose: () => void; onExport: (csv: string) => void;
+  onApply: (island: IslandElement) => void; onClose: () => void; onExport: (csv: string,outline?:boolean) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -69,11 +71,12 @@ export function RefugeDesigner({ initial, onDraw, onSim, onApply, onClose, onExp
   const [acknowledged, setAcknowledged] = useState(false);
   const [selected, setSelected] = useState(initial.selected);
   const [clearance, setClearance] = useState(initial.clearance);
-  const [radius, setRadius] = useState(initial.radius ?? 0);
+  const [radius, setRadius] = useState(initial.radius ?? (original ? 0 : DEFAULT_ISLAND_RADIUS));
+  const [rolling,setRolling]=useState(initial.rolling ?? (!original || original.refuge?.curve==='rolling-v1'));
   const [index, choose] = useState(-1);
   const [preview, setPreview] = useState<{ input: object; result: RefugeResult } | null>(null);
   const active = useMemo(() => entries.filter(e => selected.includes(e.key)), [entries, selected]);
-  const input = useMemo(() => ({ boundary, clearance, radius, hulls: active.flatMap(e => e.result.hulls.map(h => h.pts)) }), [boundary, clearance, radius, active]);
+  const input = useMemo(() => ({ boundary, clearance, radius, rolling, hulls: active.flatMap(e => e.result.hulls.map(h => h.pts)) }), [boundary, clearance, radius, rolling, active]);
   const blocking = !entries.length ? '請先在軌跡模擬完成路徑，並保持路徑可見。' :
     !active.length ? '請選擇至少一組車種與路徑。' : active.some(e => !valid(e)) ? '勾選的路徑有未完成或不可行的模擬。請修正，或取消勾選後另行檢核。' :
     !(radius >= 0 && radius <= 20) ? '請輸入 0 至 20 m 的圓角半徑。' :
@@ -109,14 +112,23 @@ export function RefugeDesigner({ initial, onDraw, onSim, onApply, onClose, onExp
     if (previous && original?.previousRefuge) return replaceRefuge(original, original.previousRefuge);
     if (!candidate) return null;
     const next = { points:candidate.points, refuge:refugeDesign(boundary,clearance,radius,entries,active,original?.refuge) };
+    if (rolling) {
+      next.refuge.curve='rolling-v1';
+      next.refuge.rollingRadius=candidate.rollingRadius;
+    }
     if (original) return replaceRefuge(original, next);
     return { ...next, type:'island', id:'', hasHatching:false, laneWidth:0, designVehicle:'passenger' } satisfies IslandElement;
-  }, [candidate,previous,original,boundary,clearance,radius,entries,active]);
+  }, [candidate,previous,original,boundary,clearance,radius,rolling,entries,active]);
   const proposed = useMemo(() => proposal && reviewRefuge(proposal,doc,entries), [proposal,doc,entries]);
   const comparison = useMemo(() => current && proposed && compareRefuges(current,proposed), [current,proposed]);
   const warnings = proposed?.rows.filter(row => row.warning) ?? [];
   const omitted = original?.refuge && !previous ? omittedSources(original.refuge, active) : [];
   const unchanged = !!(original && proposal && sameDesign(original,proposal));
+  const reproduced=!!(candidate && original?.refuge?.curve==='rolling-v1' && original.refuge.sources.length &&
+    !original.cpLeft && !original.cpRight && rolling && original.refuge.clearance===clearance && original.refuge.radius===radius &&
+    original.refuge.sourceKeys?.length===active.length && active.every((e,i)=>e.key===original.refuge!.sourceKeys![i]) &&
+    candidate.points.length===original.points.length && candidate.points.every((p,i)=>
+      Math.hypot(p.x-original.points[i].x,p.y-original.points[i].y)<=1e-6));
   const canApply = !!proposal && !proposed?.invalid && !unchanged && (!omitted.length || acknowledged);
   const apply = () => {
     if (canApply && proposal) onApply(original ? proposal : { ...proposal, id:newId('refuge') });
@@ -161,9 +173,21 @@ export function RefugeDesigner({ initial, onDraw, onSim, onApply, onClose, onExp
           <input type="number" step="any" min={0} max={20} className="block bg-black/30 w-full border border-white/20 p-2 rounded"
             value={Number.isFinite(radius) ? radius : ''} onChange={e => setRadius(e.target.valueAsNumber)} /></label>
         </div>
-        <p className="text-slate-400">圓角設為 0 保留原形。短邊自動縮小圓角。</p>
+        {rolling ? <p className="text-slate-300">依掃掠修圓　／　先扣車身與淨距，再沿剩餘邊界滾圓。狹窄時半徑逐次減半，設 0 保留差集原形。</p> :
+          <button className={button} onClick={()=>{setRolling(true);if(!radius)setRadius(DEFAULT_ISLAND_RADIUS);}}>舊版輪廓 · 改用掃掠修圓</button>}
+        {original?.refuge?.curve==='rolling-v1' && !!original.refuge.sources.length &&
+          <button className={button+' w-full text-teal-200'} disabled={!result?.candidates.length}
+            onClick={()=>{
+              const match=result!.candidates.findIndex(c=>c.points.length===original.points.length &&
+                c.points.every((p,i)=>Math.hypot(p.x-original.points[i].x,p.y-original.points[i].y)<=1e-6));
+              choose(match>=0?match:0);
+            }}>核對原島形</button>}
+        {candidate && original?.refuge?.curve==='rolling-v1' && !!original.refuge.sources.length &&
+          <div role="status" id="refuge-replay" className={'rounded p-2 '+(reproduced?'text-teal-100 bg-teal-900/40':'text-amber-100 bg-amber-900/30')}>
+            {reproduced?'重算吻合 · '+candidate.points.length+' 點逐一比對，座標差不超過 0.001 mm。':'與原設計不同。請核對候選、軌跡、圓角、淨距及手動編輯。'}
+          </div>}
         {!boundary.length && <p className="text-slate-300 leading-relaxed">沿路口或行穿線附近圈出可能設島的範圍。系統會扣除所有勾選的車身、後視鏡、拖車掃掠與外加淨距。</p>}
-        <button className={button} disabled={!!blocking} onClick={() => onDraw({ ...initial, clearance, radius, selected, example: false })}>
+        <button className={button} disabled={!!blocking} onClick={() => onDraw({ ...initial, clearance, radius, rolling, selected, example: false })}>
           {boundary.length ? '重新圈選範圍' : '在圖面圈選範圍'}</button>
         {(blocking || invalidBoundary || result?.error) && <p role="alert" className="text-red-200">{blocking || invalidBoundary || result?.error}</p>}
         {!!omitted.length && <label id="omitted-sources" className="flex items-start gap-2 bg-red-950/50 text-red-200 p-3 rounded border border-red-300/25">
@@ -194,6 +218,8 @@ export function RefugeDesigner({ initial, onDraw, onSim, onApply, onClose, onExp
               候選 {i+1}　{fmt(c.area)} m²　可容納圓直徑 {c.diameter} m {c.touchesBoundary ? '· 接觸圈選邊界' : '· 軌跡圍合'}
             </button>)}
           </div>
+          {candidate && proposal && <button className={button+' text-teal-100'} onClick={()=>onExport(outlineCsv(proposal),true)}>輪廓座標 CSV</button>}
+          {candidate?.rollingRadius && <p className="text-teal-200">實際滾圓半徑 {candidate.rollingRadius.toFixed(3)} m　·　{candidate.points.length} 個輪廓點</p>}
           <p className="text-slate-300">圓為試放結果，局部可能更窄。接觸圈選邊界的部分以手繪邊界為準。</p>
         </> : <p className="rounded bg-black/20 min-h-24 grid place-items-center text-slate-300 p-4" role="status">
           {canCompute && !result ? '正在計算掃掠聯集與候選區…' : '完成圈選後，在此挑選要保留的輪廓。'}</p>}

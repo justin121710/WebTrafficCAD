@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8">
+<title>全路口差集｜從車流到曲線島緣</title>
+<style>
+@page{size:A4;margin:0}*{box-sizing:border-box}
+body{font:10.5pt/1.62 "Noto Sans CJK TC",sans-serif;margin:0;color:#172e39;font-variant-numeric:tabular-nums}
+section{page-break-after:always;width:210mm;height:296mm;padding:14mm 16mm 13mm;position:relative}
+section:last-child{page-break-after:auto}
+header,footer{display:flex;justify-content:space-between;color:#52707b;font-size:9pt;letter-spacing:.6pt}
+header{border-bottom:1px solid #b5c9cc;padding-bottom:3mm}footer{position:absolute;bottom:10mm;left:16mm;right:16mm;border-top:1px solid #b5c9cc;padding-top:2mm}
+h1{font-size:23pt;line-height:1.3;margin:6mm 0 3mm;letter-spacing:-.4pt}
+h2{font-size:13pt;color:#006d63;margin:4mm 0 1mm}p{margin:0 0 2mm}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin-top:5mm}
+img{width:100%;border-radius:2mm;display:block}figure{margin:0}figcaption{font-size:9pt;margin-top:1.5mm;color:#445966}
+.bar{display:grid;grid-template-columns:repeat(3,1fr);background:#132d3b;color:white;border-radius:2mm;padding:3mm 4mm;margin:4mm 0;line-height:1.3}
+.bar b{display:block;font-size:17pt;color:#97eee0}.bar span{font-size:9pt}
+aside{background:#e9f6f3;border-left:3px solid #148175;padding:3mm 4mm;margin:4mm 0;font-size:10pt}
+a{color:#00665a}small{font-size:9.2pt;display:block;color:#455f68}
+table{border-collapse:collapse;width:100%;font-size:9.7pt;margin:2mm 0 2mm}
+td,th{border-bottom:1px solid #c9d5d8;padding:1.4mm 1.7mm;text-align:left}th{background:#eaf0f1}
+</style>
+<section>
+<header><b>WebTrafficCAD　/　1.3 RC4</b><span>路口設計練習　　01 / 02</span></header>
+<h1>整個路口扣掉車流，還剩下什麼？</h1>
+<p>開啟 WebTrafficCAD.html，按「全路口差集」。從四面建築線與停止線界定範圍，保留行穿線、等候鋪面、自行車道及左轉附加車道。開始時沒有角落保護島或中央島頭。</p>
+<div class="bar">
+<div><span>路口面積　m²</span><b>1,582.15</b></div>
+<div><span>扣除車身掃掠聯集　m²</span><b>507.65</b></div>
+<div><span>未掃掠區　m²</span><b>1,074.50</b></div>
+</div>
+<div class="duo">
+<figure><img src="{{rawSpace}}"><figcaption>①　藍色是四向直行、左轉、右轉共 12 條小客車路徑的車身聯集。綠色是完整差集。</figcaption></figure>
+<figure><img src="{{wholeSpace}}"><figcaption>②　扣除淨距帶及既有鋪面後，綠色為勾選島體，黃色為餘地。小區塊可由右側清單查閱。</figcaption></figure>
+</div>
+<h2>按順序扣除，交疊只計一次</h2>
+<p>「① 未掃掠區」包含行人與自行車空間。選「② 用地分區」，保留 0.30 m 淨距帶約 94.22 m²，再扣除既有鋪面和行穿線約 614.33 m²，剩下 <b>365.95 m²</b>。這 50 塊分區中，20 塊在路口內部，30 塊接觸圈選邊界。</p>
+<h2>用數值重現 8 座島的方案</h2>
+<p>修圓上限用 0.65 m，試放直徑填 2.40 m，按「勾選內部 8 區」。點選區域 01 放大，核對下一頁的弧形。按「建立曲線島（8）」及「確認建立」，從「檔案」儲存專案。</p>
+<aside><b>存檔後驗算</b>　重新開啟 JSON，按「繪圖 → 全路口差集」，應看到「重算吻合　8 座已建島逐點核對完成」。可用 examples/whole-before.json 重新開始，或用 whole-after.json 對照成果。</aside>
+<small>本例只採小客車。實案請補足不同車種、各車道流向與實際行駛變異，再檢查視距、通行及等候需要。所有參數僅供練習，面積取至小數點後兩位。</small>
+<footer><b>全路口差集</b><span>示意方案，不能直接用作施工圖</span></footer>
+</section>
+<section>
+<header><b>WebTrafficCAD　/　1.3 RC4</b><span>分區判讀與依據　　02 / 02</span></header>
+<h1>沿軌跡修圓，逐塊核對用途</h1>
+<div class="duo">
+<figure><img src="{{wholeDetail}}"><figcaption>③　01 區放大。藍色為掃掠，紅棕色為淨距，綠色為修圓後島體，黃色為修圓餘隙。</figcaption></figure>
+<div><b>區域 01　東北角</b>
+<p>原區約 28.731 m²，沿車身淨距邊界修圓後約 28.427 m²。直徑 4.988 m 的圓可放在其中一處，仍要另查行人能否從行穿線安全抵達。</p>
+<p>8 座島合計 170.58 m²，修圓餘隙約 2.95 m²。剩下 42 塊共 192.42 m²，全部列入「待檢討」。</p></div>
+</div>
+<h2>把「待檢討」逐塊分配到零</h2>
+<p>開啟 whole-after.json，進入「全路口差集 → 待檢討 42」。依序選取下列意向，按「儲存範圍與註記」後另存 JSON。對照 whole-reviewed.json 和 whole-reviewed.csv。</p>
+<table>
+<tr><th>本例區號</th><th>用途意向</th><th>下一步核對事項</th></tr>
+<tr><td>01–08</td><td>已建曲線島</td><td>區分轉角保護、導流與人行等候功能</td></tr>
+<tr><td>09–12、21–32</td><td>銜接人行道</td><td>檢查等候面、街廓邊界、出入口與自行車帶</td></tr>
+<tr><td>13–14</td><td>評估槽化標線</td><td>核對車道分界和大型車通行軌跡</td></tr>
+<tr><td>15–20、33–50</td><td>保留通行</td><td>確認狹帶與零碎餘隙的實際用途</td></tr>
+</table>
+<small>此表只適用於本練習。待檢討歸零表示已記錄用途，未自動畫出鋪面或標線，也未完成安全審查。</small>
+<h2>日本和荷蘭如何判斷設島需求？</h2>
+<p><b>日本</b>　<a href="https://laws.e-gov.go.jp/law/345CO0000000320">《道路構造令》第 2 條第 17 款、第 27 條第 2 項</a>列出交通島的功能，要求視需要設置並維持視距。<a href="https://www.mlit.go.jp/road/road/bicycle/pdf/guideline.pdf">國土交通省自行車指引 II-57</a>另以轉角防護柱為例，要求考慮大型車軌跡並留出自行車通行空間。</p>
+<p><b>荷蘭</b>　<a href="https://www.crow.nl/kennisproducten/toolbox-fietsvriendelijke-kruispunten-in-amsterdam/">CROW 阿姆斯特丹案例</a>記錄縮小或移除部分島體。Czaar Peterstraat 與 Cruquiuskade 路口縮小島體，為自行車留出更多等候與通行空間。</p>
+<aside>這些資料沒有要求把所有未掃掠區做成實體庇護島。整體差集用來找出每塊可檢討空間，後續依其功能決定如何處理。</aside>
+<footer><b>全路口差集</b><span>原文連結可點選，查閱時需要網路</span></footer>
+</section></html>

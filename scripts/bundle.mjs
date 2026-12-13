@@ -19,7 +19,7 @@ const shots={};
 try {
   const page=async()=>{
     const p=await b.newPage({offline:true,viewport:{width:1480,height:1020},acceptDownloads:true});
-    p.setDefaultTimeout(20000);
+    p.setDefaultTimeout(60000);
     p.on('pageerror',e=>faults.push(e.message));
     p.on('request',r=>{if(/^https?:/.test(r.url())) faults.push(r.url());});
     return p;
@@ -32,7 +32,7 @@ try {
     await p.close();
     return data;
   };
-  for(const project of ['street-walk','dutch-junction','intersection-corners','refuge']) {
+  for(const project of ['whole','street-walk','dutch-junction','intersection-corners','refuge']) {
     const p=await page();
     await p.setContent(app.toString());
     const button=name=>p.getByRole('button',{name,exact:typeof name==='string'});
@@ -52,7 +52,69 @@ try {
       shots[key]=await p.locator('dialog[open] canvas').evaluate(c=>c.toDataURL());
     };
     await p.locator('#start-drawing').waitFor();
-    if(project==='street-walk'){
+    if(project==='whole'){
+      await p.locator('#space-sample').click();
+      await p.locator('#space-counts').filter({hasText:'1074.50'}).waitFor();
+      await button('① 未掃掠區').click();
+      await capture('rawSpace');
+      await button('取消').click();
+      assert.equal((await save('whole-before')).filter(e=>e.refuge).length,0);
+      await p.locator('#design-space').click();
+      await button('勾選內部 8 區').click();
+      assert.ok((await p.locator('#space-balance').innerText()).includes('170.58'));
+      await capture('wholeSpace');
+      await button('③ 曲線島緣').click();
+      await capture('wholeDetail');
+      await button('建立曲線島（8）').click();
+      await button('確認建立').click();
+      const items=await save('whole-after');
+      assert.equal(items.filter(e=>e.refuge?.fromJunction).length,8);
+      await p.locator('#ribbon-tab-output').click();
+      const dxf=await dl(p.locator('#export-dxf-btn'));
+      assert.ok(dxf.includes('PAVE-REFUGE'));
+      files['examples/whole-after.dxf']=dxf;
+      await p.close();
+      const replay=await page();
+      await replay.setContent(app.toString());
+      await replay.locator('input[accept=".json"]').setInputFiles({
+        name:'whole-after.json',mimeType:'application/json',buffer:files['examples/whole-after.json'],
+      });
+      await replay.locator('#app-toast').filter({hasText:/已開啟專案/}).waitFor();
+      await replay.locator('#design-space').click();
+      await replay.locator('#space-replay').filter({hasText:'8 座已建島逐點核對完成'}).waitFor();
+      const wait=replay.waitForEvent('download');
+      await replay.getByRole('button',{name:'分區與座標 CSV'}).click();
+      const csv=await readFile(await (await wait).path());
+      assert.equal(csv.toString().match(/,已建重現,/g)?.length,8);
+      files['examples/whole-areas.csv']=csv;
+      await replay.getByRole('button',{name:'待檢討 42',exact:true}).click();
+      for (let i=9;i<=50;i++) {
+        const detail=replay.locator('#space-detail');
+        await detail.filter({hasText:'區域 '+String(i).padStart(2,'0')}).waitFor();
+        // 僅教學個案的討論意向。不得推論為同面積、同序號分區的一般處方。
+        const intention=i<=12 || (i>=21&&i<=32)?2:i>=13&&i<=14?3:1;
+        await detail.getByLabel('區域處理方式').selectOption(String(intention));
+      }
+      await replay.getByRole('button',{name:'待檢討 0',exact:true}).waitFor();
+      assert.ok((await replay.locator('#space-balance').innerText()).includes('未分配 0.00'));
+      await replay.getByRole('button',{name:'全部 50',exact:true}).click();
+      const saveFile=async locator=>{
+        const wait=replay.waitForEvent('download');
+        await locator.click();
+        return readFile(await (await wait).path());
+      };
+      files['examples/whole-reviewed.csv']=await saveFile(replay.getByRole('button',{name:'分區與座標 CSV'}));
+      await replay.getByRole('button',{name:'儲存範圍與註記'}).click();
+      await replay.locator('#menu-file-btn').click();
+      const reviewed=await saveFile(replay.locator('#save-project-btn'));
+      assert.equal(Object.keys(JSON.parse(reviewed).cad.streetBrief.space.choices).length,42);
+      files['examples/whole-reviewed.json']=reviewed;
+      await replay.close();
+      const study=await readFile('docs/whole-study.html','utf8');
+      files['Whole-junction-study.pdf']=await pdf(study.replace(/{{(\w+)}}/g,(_,key)=>{assert.ok(shots[key]);return shots[key];}));
+      console.log('全路口差集已從零座島建立，重開專案後逐點吻合');
+      continue;
+    } else if(project==='street-walk'){
       await p.getByText('從建築線與車流推算人行道').click();
       await button(/載入街角練習/).click();
       await p.locator('#street-metrics').getByText(/190.73/).waitFor();
@@ -98,35 +160,53 @@ try {
       files['examples/'+project+'.dxf']=dxf;
       if(dutch){
         assert.equal(items.filter(e=>e.arrowType==='left').length,2);
-        assert.ok(dxf.includes('PAVE-BICYCLE') && dxf.includes('REF-BUILDING-LINE'));
+        assert.ok(dxf.includes('PAVE-BICYCLE') && dxf.includes('REF-BUILDING-LINE') && dxf.includes('PAVE-MEDIAN-WAIT'));
       } else assert.equal(dxf.toString().split('\r\nARC\r\n').length,13);
     }
     await p.close();
     console.log('已驗證',project);
   }
   const {combinedExample}=await tsImport('./combined-example.ts',import.meta.url);
-  const demo=combinedExample(JSON.parse(files['examples/dutch-junction.json'].toString()));
-  files['examples/dutch-before.json']=Buffer.from(demo.before);
-  files['examples/dutch-after.json']=Buffer.from(demo.after);
-  const exercise=await page();
-  await exercise.setContent(app.toString());
-  await exercise.locator('input[accept=".json"]').setInputFiles({
-    name:'dutch-before.json',mimeType:'application/json',buffer:files['examples/dutch-before.json'],
-  });
-  await exercise.locator('#app-toast').filter({hasText:/已開啟專案/}).waitFor();
-  await exercise.locator('#design-audit').click();
-  await exercise.locator('#audit-detail').waitFor();
-  const exportReview=async name=>{
-    const wait=exercise.waitForEvent('download');
-    await exercise.getByRole('button',{name,exact:true}).click();
-    return readFile(await (await wait).path());
-  };
-  files['examples/dutch-clearance.csv']=await exportReview('明細 CSV');
-  const body=await exportReview('可列印報表');
-  assert.ok(body.toString().includes('8 處待處理'));
-  files['examples/dutch-clearance.pdf']=await pdf(body.toString());
-  await exercise.close();
-  console.log('已驗證八條教學軌跡、八座島體及調整後的實體淨距');
+  for (const alternate of [false,true]) {
+    const demo=combinedExample(JSON.parse(files['examples/dutch-junction.json'].toString()),alternate);
+    const prefix=alternate?'dutch-setback':'dutch';
+    const review=alternate?'dutch-setback':'dutch-clearance';
+    files['examples/'+prefix+'-before.json']=Buffer.from(demo.before);
+    files['examples/'+prefix+'-after.json']=Buffer.from(demo.after);
+    const exercise=await page();
+    await exercise.setContent(app.toString());
+    await exercise.locator('input[accept=".json"]').setInputFiles({
+      name:prefix+'-before.json',mimeType:'application/json',buffer:Buffer.from(demo.before),
+    });
+    await exercise.locator('#app-toast').filter({hasText:/已開啟專案/}).waitFor();
+    await exercise.locator('#design-audit').click();
+    await exercise.locator('#audit-detail').waitFor();
+    const button=name=>exercise.getByRole('button',{name,exact:true});
+    const exportReview=async name=>{
+      const wait=exercise.waitForEvent('download');
+      await button(name).click();
+      return readFile(await (await wait).path());
+    };
+    await exercise.locator('#waiting-tab').click();
+    if (!alternate) {
+      await button('設定試放條件').click();
+      await button('套用試放條件').click();
+    }
+    await exercise.locator('#audit-list button').filter({hasText:/^10中央島頭/}).click();
+    const info=await exercise.locator('#waiting-detail').innerText();
+    assert.ok(info.includes(alternate?'2.442 m':'2.301 m'),info);
+    await exercise.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    shots[alternate?'longTurn':'shortTurn']=await exercise.locator('#audit-map canvas').evaluate(c=>c.toDataURL());
+    files['examples/'+review+'.csv']=await exportReview('明細 CSV');
+    const body=await exportReview('可列印報表');
+    assert.ok(body.toString().includes(alternate?'6 處待處理':'8 處待處理'));
+    assert.ok(body.toString().includes(alternate?'0 處暫停批次裁切':'4 處暫停批次裁切'));
+    files['examples/'+review+'.pdf']=await pdf(body.toString());
+    await exercise.close();
+    console.log('已複核建築線、車流、中央等候區與島體試放',prefix);
+  }
+  const comparison=await readFile('docs/waiting-study.html','utf8');
+  files['Waiting-space-study.pdf']=await pdf(comparison.replace(/{{(\w+)}}/g,(_,key)=>{assert.ok(shots[key]);return shots[key];}));
   const template=await readFile('docs/street-study.html','utf8');
   const html=template.replace(/{{(\w+)}}/g,(_,key)=>{assert.ok(shots[key]);return shots[key];});
   files['Street-design-study.pdf']=await pdf(html);
