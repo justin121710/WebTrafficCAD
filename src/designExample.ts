@@ -16,3 +16,13 @@ export function refugeExample() {
   const boundary = [{x:-11,y:-10},{x:11,y:-10},{x:11,y:10},{x:-11,y:10}];
   return { doc, boundary };
 }
+
+// 街角教學案，座標以公尺計。東側進口向西，北側出口向北，採右側通行。
+export function streetExample() {
+  const {doc}=refugeExample();
+  const nodes=[[[38,4],[-18,4]],[[4,-18],[4,38]],[[38,4],[4,4],[4,38]]];
+  doc.paths=doc.paths.map((p,i)=>({...p,name:['西向直行','北向直行','東側進口右轉'][i],
+    source:{kind:'polyline',nodes:nodes[i].map(([x,y])=>({p:{x,y},R:12,Ls:0}))}}));
+  const line={type:'BuildingLine' as const,id:'demo-block',points:[{x:28,y:11},{x:11,y:11},{x:11,y:28}]};
+  return {line,doc};
+}

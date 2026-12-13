@@ -35,6 +35,15 @@ export function transformElement(
   if (copy.cpRight) {
     copy.cpRight = copy.cpRight.map((p: Point2D) => tx(p));
   }
+  // 整體移動與陣列複製保留兩版的相對位置。局部編輯節點不改變圈選範圍。
+  if (copy.refuge?.boundary) copy.refuge = { ...copy.refuge, boundary: copy.refuge.boundary.map(tx) };
+  if (copy.previousRefuge) {
+    const old = copy.previousRefuge;
+    copy.previousRefuge = {
+      points: old.points.map(tx), cpLeft: old.cpLeft?.map(tx), cpRight: old.cpRight?.map(tx),
+      refuge: { ...old.refuge, boundary: old.refuge.boundary?.map(tx) },
+    };
+  }
 
   // sketch_circle
   if (copy.center) copy.center = tx(copy.center);

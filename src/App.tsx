@@ -37,8 +37,13 @@ import { renderElementsToPng } from './exportPng';
 import { computeQuantities, layerKeyOf, MARKING_NAMES } from './markings';
 import { readPresets, type IntersectionPreset } from './intersectionPresets';
 import { projectError } from './projectCheck';
-import { refugeExample } from './designExample';
+import { StreetDesigner } from './ui/StreetDesigner';
+import { readStreetBrief } from './street';
+import { refugeExample, streetExample } from './designExample';
+import { selectedSources } from './refugeDesign';
 import { StartDrawing } from './ui/StartDrawing';
+import { DutchDesigner } from './ui/DutchDesigner';
+import { Bike, Footprints } from 'lucide-react';
 import { CornerDesigner, newCorner, type CornerDraft } from './ui/CornerDesigner';
 import { placementFromPoints } from './threeCenter';
 import { RefugeDesigner, type RefugeDraft } from './ui/RefugeDesigner';
@@ -425,6 +430,9 @@ export default function App() {
   const [presets, setPresets] = useState<IntersectionPreset[]>([]);
   const [startHidden, setStartHidden] = useState(false);
   const [designing, setDesigning] = useState(false);
+  const [brief,setBrief]=useState(()=>readStreetBrief());
+  const [street,setStreet]=useState(false);
+  const [dutch, setDutch] = useState(false);
   const applyIntersection = (plan: CadElement[], append: boolean) => {
     setStartHidden(true);
     if (append) {
@@ -462,6 +470,7 @@ export default function App() {
     appMode,
     projectName,
     cad: {
+      streetBrief:brief,
       intersectionPresets: presets,
       elements,
       R2,
@@ -496,6 +505,7 @@ export default function App() {
     setAppMode(json.appMode === 'simulation' ? 'simulation' : 'cad');
     setProjectName(typeof json.projectName === 'string' ? json.projectName : '未命名路口配置');
     setElements(json.cad.elements);
+    setBrief(readStreetBrief(json.cad.streetBrief));
     setPresets(readPresets(json.cad.intersectionPresets));
     setHistoryStack([]);
     setRedoStack([]);
@@ -786,7 +796,7 @@ export default function App() {
     return () => { active = false; };
   }, []);
 
-  const revision = useMemo(() => ({}), [elements, bgImage, simDocVersion, projectName, hiddenLayers, presets, exportOptions]);
+  const revision = useMemo(() => ({}), [elements, bgImage, simDocVersion, projectName, hiddenLayers, presets, brief, exportOptions]);
   const previousRevision = useRef(revision);
   const hasEdits = useRef(false);
   useEffect(() => {
@@ -813,13 +823,13 @@ export default function App() {
   // 有未存檔的變更時，關閉或重新整理頁面前提醒
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!isDirty || (!bgImage && elements.length === 0 && presets.length === 0 && simStore.doc.paths.length === 0)) return;
+      if (!isDirty || (!brief.role && !brief.notes && !bgImage && elements.length === 0 && presets.length === 0 && simStore.doc.paths.length === 0)) return;
       e.preventDefault();
       e.returnValue = '';
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [isDirty, elements.length, presets.length, bgImage]);
+  }, [isDirty, elements.length, presets.length, bgImage,brief]);
 
   const handleRestoreAutosave = () => {
     if (autosaveOffer && applyProjectData(autosaveOffer.project)) {
@@ -846,7 +856,9 @@ export default function App() {
   // 隱藏庇護島僅影響出圖與顯示，實體島仍參與軌跡檢核。
   const islandIsHard = sim.doc.settings.islandIsHard;
   useEffect(() => {
-    const physical = elements.filter(el => el.type === 'island' && el.refuge && hiddenLayers.includes('refuge'));
+    const physical = elements.filter(el => (el.type === 'island' && el.refuge && hiddenLayers.includes('refuge')) ||
+      (el.type === 'Sidewalk' && hiddenLayers.includes(layerKeyOf(el))) ||
+      (el.type === 'BuildingLine' && hiddenLayers.includes('BuildingLine')));
     simStore.setObstacles(buildObstacles([...visibleElements, ...physical], { islandIsHard }));
   }, [elements, hiddenLayers, visibleElements, islandIsHard]);
 
@@ -943,7 +955,8 @@ export default function App() {
   const [refuge, setRefuge] = useState<RefugeDraft | null>(null);
   const pickingCorner = useRef<CornerDraft | null>(null);
   const pickingRefuge = useRef<RefugeDraft | null>(null);
-  const openRefuge = (sample = false) => {
+  const openRefuge = (sample = false, original?: IslandElement) => {
+    setDrawer(false);
     if (appMode !== 'cad') handleModeChange('cad');
     const example = sample ? refugeExample() : null;
     if (example) {
@@ -954,7 +967,10 @@ export default function App() {
       setFitRequest(n => n + 1);
     }
     const entries = exportableEntries(simStore);
-    setRefuge({ entries, selected: entries.map(e => e.key), boundary: example?.boundary ?? [], clearance: sim.doc.settings.bufferM,
+    const design = original?.refuge;
+    setRefuge({ entries, original, doc:simStore.doc, selected: selectedSources(design,entries),
+      boundary: example?.boundary ?? design?.boundary ?? [], clearance: design?.clearance ?? sim.doc.settings.bufferM,
+      radius: design?.radius,
       hidden: sim.doc.paths.length - new Set(entries.map(e => e.pathId)).size, example: sample });
   };
   const applyDesign = (el: CadElement, edit = false) => {
@@ -975,7 +991,13 @@ export default function App() {
                 const p = placementFromPoints(pts[0], pts[1], pts[2]);
                 setCorner({ ...pickingCorner.current, placement: { ...p, heading: +p.heading.toFixed(8), turn: +p.turn.toFixed(8) } });
               } else if (tool === 'refuge_area' && pickingRefuge.current) {
-                setRefuge({ ...pickingRefuge.current, boundary: pts });
+                const draft = pickingRefuge.current;
+                pickingRefuge.current = null;
+                if (draft.original && !elements.includes(draft.original)) {
+                  showToast('圈選期間島體已變更。請重新選取庇護島。','error');
+                  return;
+                }
+                setRefuge({ ...draft, boundary: pts.length ? pts : draft.boundary });
               }
             }}
             onContextAction={handleContextAction}
@@ -1043,6 +1065,7 @@ export default function App() {
                   else setPanelHidden(false);
                 }}
                 onEditCorner={el => { setDrawer(false); setCorner(newCorner(el)); }}
+                onEditRefuge={el => openRefuge(false,el)}
                 onSimulatePath={handleSimulateSmartPath}
                 onSaveHistory={handleSaveHistoryBeforeDrag}
                 selectedAnchorIndices={selectedAnchorIndices}
@@ -1276,6 +1299,8 @@ export default function App() {
         <RibbonButton id="design-intersection" label="十字路口" icon={<Waypoints />} onClick={() => setDesigning(true)} />
         <RibbonButton id="design-corner" label="三心曲線" icon={<CornerDownRight />} active={activeTool === 'three_center_curve'} onClick={() => setCorner(newCorner())} />
         <RibbonButton id="design-refuge" label="庇護島" title="依車輛軌跡圈選未掃掠範圍" icon={<Shield />} active={activeTool === 'refuge_area'} onClick={() => openRefuge()} />
+        <RibbonButton id="design-street" label="街道規劃" icon={<Footprints/>} title="由建築線和車輛掃掠推算人行道" onClick={()=>setStreet(true)} />
+        <RibbonButton id="design-dutch" label="荷式路口" icon={<Bike/>} title="自行車穿越退縮、轉角保護島與行人分段穿越" onClick={() => setDutch(true)} />
       </RibbonGroup>
       {TOOL_CATEGORIES.map(cat => (
         <RibbonGroup key={cat.key} title={cat.title}>
@@ -1542,7 +1567,7 @@ export default function App() {
           {canvasAreaEl}
           {arrowBar}
           {isCad && !startHidden && autosaveReady && !autosaveOffer && !presets.length && !elements.length && !bgImage && !sim.doc.paths.length && activeTool === 'select' && (
-            <StartDrawing create={() => setDesigning(true)} dismiss={() => setStartHidden(true)}
+            <StartDrawing street={()=>setStreet(true)} create={() => setDesigning(true)} dutch={() => setDutch(true)} dismiss={() => setStartHidden(true)}
               open={() => fileInputRef.current?.click()} sample={() => openRefuge(true)} />
           )}
         </div>
@@ -1580,7 +1605,11 @@ export default function App() {
           setCorner(null);
         }}
         onExport={csv => downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${projectFileBase()}_三心曲線.csv`)} />}
-      {refuge && <RefugeDesigner initial={refuge} onClose={() => setRefuge(null)}
+      {refuge && <RefugeDesigner initial={refuge} onClose={() => {
+        if (refuge.original) selectItems([refuge.original]);
+        setRefuge(null);
+      }}
+        onExport={csv => downloadBlob(new Blob([csv], { type:'text/csv;charset=utf-8' }), `${projectFileBase()}_庇護島比較.csv`)}
         onSim={() => { setRefuge(null); handleModeChange('simulation'); }}
         onDraw={draft => {
           pickingRefuge.current = draft;
@@ -1589,10 +1618,49 @@ export default function App() {
           setActiveTool('refuge_area');
         }}
         onApply={island => {
-          applyDesign(island);
+          applyDesign(island, !!refuge.original);
           if (!sim.doc.settings.display.showInCad) simStore.setDisplay({ showInCad: true });
           setRefuge(null);
         }} />}
+      {street && <StreetDesigner elements={elements} entries={exportableEntries(simStore)}
+        hidden={sim.doc.paths.length-new Set(exportableEntries(simStore).map(e=>e.pathId)).size}
+        selected={getSelectedElements().find(el=>el.type==='BuildingLine')?.id}
+        brief={brief} onBrief={setBrief} onClose={()=>setStreet(false)}
+        canSample={!elements.length && !bgImage && !sim.doc.paths.length && !presets.length}
+        onAction={(action,items,replace)=>{
+          if (action==='sample') {
+            const {line,doc}=streetExample();
+            setStartHidden(true);
+            setProjectName('街角人行道練習');
+            simStore.load(doc);
+            setSimDocVersion(v=>v+1);
+            applyDesign(line);
+            return;
+          }
+          setStreet(false);
+          setDrawer(false);
+          if (action==='line') { setStartHidden(true);selectItems([]);setActiveTool('BuildingLine'); }
+          if (action==='dutch') setDutch(true);
+          if (action==='corner') setCorner(newCorner());
+          if (action==='sim') handleModeChange('simulation');
+          if (action==='refuge') openRefuge();
+          if (action==='walk' && items?.length) {
+            if (replace?.length) {
+              saveHistory(elements);
+              setElements([...elements.filter(e=>!replace.includes(e.id)),...items]);
+              selectItems(items);
+            } else addAndSelect(items);
+            setFitSelection(items);
+            setHiddenLayers(prev=>prev.filter(key=>key!=='Sidewalk'));
+            showToast('已建立人行道。請確認與出入口、行穿線及自行車道的銜接。','info');
+          }
+        }}/>}
+      {dutch && <DutchDesigner elements={elements} onClose={() => setDutch(false)} onApply={items => {
+        applyIntersection(items,elements.length>0);
+        setHiddenLayers(prev=>prev.filter(layer=>!items.some(el=>layerKeyOf(el)===layer)));
+        setDutch(false);
+        showToast('已建立荷式路口。請依實際車輛軌跡檢核島形。','info');
+      }}/>}
       {designing && <IntersectionDesigner presets={presets} onPresetsChange={setPresets} elements={elements} hiddenLayers={hiddenLayers}
         onExport={csv => downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${projectFileBase()}_方案比較.csv`)}
         onClose={() => setDesigning(false)} onApply={applyIntersection} />}

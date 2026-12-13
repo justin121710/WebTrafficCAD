@@ -150,7 +150,8 @@ export const MARKING_NAMES: Record<string, string> = {
   red_solid: '禁止臨時停車線（紅實線）',
   yellow_solid: '禁止停車線（黃實線）',
   Sidewalk: '人行道鋪面',
-  refuge: '行人庇護島',
+  separator: '實體分隔帶',
+  refuge: '保護島與庇護島',
   island: '槽化線',
   channelization: '槽化線',
   grid_box: '網狀線',
@@ -186,7 +187,7 @@ export const LAYERS: Record<string, { name: string; desc: string; color: MarkCol
   reversible_lane: { name: 'MARK-REVERSIBLE', desc: '調撥車道線', color: 'white' },
   red_solid: { name: 'MARK-NO-STOPPING-RED', desc: '禁止臨時停車線', color: 'red' },
   yellow_solid: { name: 'MARK-NO-PARKING-YELLOW', desc: '禁止停車線', color: 'yellow' },
-  refuge: { name: 'PAVE-REFUGE', desc: '行人庇護島', color: 'cyan' },
+  refuge: { name: 'PAVE-REFUGE', desc: '保護島與庇護島', color: 'cyan' },
   island: { name: 'MARK-CHANNELIZATION', desc: '槽化線', color: 'white' },
   grid_box: { name: 'MARK-YELLOW-GRID', desc: '網狀線', color: 'yellow' },
   crosswalk: { name: 'MARK-CROSSWALK', desc: '行人穿越道線', color: 'white' },
@@ -196,6 +197,7 @@ export const LAYERS: Record<string, { name: string; desc: string; color: MarkCol
   parking: { name: 'MARK-PARKING', desc: '停車格', color: 'white' },
   bicycle_lane: { name: 'PAVE-BICYCLE', desc: '自行車道', color: 'pink' },
   Sidewalk: { name: 'PAVE-SIDEWALK', desc: '人行道', color: 'gray' },
+  separator: { name: 'PAVE-SEPARATOR', desc: '實體分隔帶', color: 'gray' },
   BuildingLine: { name: 'REF-BUILDING-LINE', desc: '建築線', color: 'cyan' },
   guide: { name: 'CONSTRUCTION', desc: '輔助線', color: 'guide' },
   curve: { name: 'DESIGN-CURVE', desc: '設計曲線', color: 'curve' },
@@ -455,17 +457,24 @@ export function getElementPrimitives(el: CadElement, opts: PrimitiveOptions = {}
       break;
     }
     case 'bicycle_lane': {
+      if (e.junction) {
+        P.push({kind:'poly',pts:e.points,fill:'pink',css:'#cd665a',aci:1,layer:L('bicycle_lane')});
+        break;
+      }
       const w = e.width || 1.5;
       const left = offsetLine(e, -w / 2, 40);
       const right = offsetLine(e, w / 2, 40);
       if (left.length >= 2 && right.length >= 2) {
-        P.push({ kind: 'poly', pts: [...left, ...[...right].reverse()], fill: 'pink', fillAlpha: 0.2, stroke: 'pink', strokeWidth: S.bicycleBorderWidth, layer: L('bicycle_lane') });
+        P.push({ kind: 'poly', pts: [...left, ...[...right].reverse()], fill: 'pink', fillAlpha: e.trackSurface ? 1 : 0.2,
+          stroke: e.trackSurface ? undefined : 'pink', strokeWidth: S.bicycleBorderWidth, layer: L('bicycle_lane'),
+          ...(e.trackSurface ? { css:'#cd665a', aci:1 } : {}) });
       }
       break;
     }
     case 'Sidewalk': {
-      const pts = centerline(e, 30);
-      if (pts.length >= 2) P.push({ kind: 'poly', pts, fill: 'gray', stroke: 'gray', strokeWidth: 0.1, layer: L('Sidewalk') });
+      const pts = !e.cpLeft && !e.cpRight && e.points ? e.points : centerline(e, 30);
+      if (pts.length >= 2) P.push({ kind: 'poly', pts, fill: 'gray', stroke: 'gray', strokeWidth: 0.1,
+        layer: L(e.separator ? 'separator' : 'Sidewalk'), ...(e.separator ? {css:'#83988a'} : {}) });
       break;
     }
     case 'BuildingLine':
@@ -676,7 +685,7 @@ export function computeQuantities(elements: CadElement[]) {
     return Math.abs(a) / 2;
   };
   elements.forEach(el => {
-    const key = el.type === 'island' ? layerKeyOf(el) : el.type;
+    const key = el.type === 'island' || el.type === 'Sidewalk' ? layerKeyOf(el) : el.type;
     if (['guideline', 'sketch_circle', 'measurement', 'angular_dimension', 'text', 'smart_path', 'three_center_curve', 'BuildingLine'].includes(el.type)) return;
     let len = 0, area = 0;
     getElementPrimitives(el, { includeConstruction: false, includeAnnotations: false }).forEach(pr => {
@@ -733,6 +742,7 @@ export function suggestHeading(pt: Point2D, elements: CadElement[], fallbackHead
 export function layerKeyOf(el: CadElement): string {
   const t = el.type as string;
   if (el.type === 'island' && el.refuge) return 'refuge';
+  if (el.type === 'Sidewalk' && el.separator) return 'separator';
   if (t === 'island') return (el as any).hatchPattern === 'cross' ? 'grid_box' : 'island';
   if (t === 'parking_space' || t === 'parking_zone') return 'parking';
   if (t === 'moto_turn_box') return 'moto_box';

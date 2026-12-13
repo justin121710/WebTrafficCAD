@@ -1,0 +1,80 @@
+import { test,expect } from './cad';
+
+test('荷式路口可按進口調整附加車道，保留島、漸變段、建築線與曲線，並可另存開啟和出圖',async({page,cad})=>{
+  await cad.button('荷式保護路口').click();
+  const create=cad.button('建立荷式路口');
+  await expect(cad.dialog.locator('#dutch-metrics')).toContainText('6.1 m');
+  await cad.field('西側進口').uncheck();
+  await cad.field('儲車長度 (m)').fill('30');
+  await cad.field('漸變段長 (m)').fill('25');
+  await cad.field('自行車轉彎半徑 (m)').fill('2');
+  await expect(create).toBeDisabled();
+  await cad.field('自行車轉彎半徑 (m)').fill('5');
+  await cad.field('建築線外距 (m)').fill('0.5');
+  await expect(create).toBeDisabled();
+  await cad.field('建築線外距 (m)').fill('5');
+  await cad.button('完整路段').click();
+  await create.click();
+  const drawing=await cad.project();
+  const items=drawing.cad.elements as any[];
+  expect(items.filter(e=>e.type==='BuildingLine')).toHaveLength(4);
+  expect(items.filter(e=>e.arrowType==='left')).toHaveLength(1);
+  expect(items.filter(e=>e.refuge?.templateRole==='corner')).toHaveLength(4);
+  expect(items.filter(e=>e.junction)).toHaveLength(4);
+  await cad.load(drawing);
+  expect(await cad.elements()).toEqual(items);
+  await page.locator('#ribbon-tab-output').click();
+  const dxf=await cad.download(page.locator('#export-dxf-btn'));
+  for (const layer of ['PAVE-REFUGE','PAVE-BICYCLE','PAVE-SEPARATOR','REF-BUILDING-LINE','MARK-CHANNELIZATION'])
+    expect(dxf.includes(layer)).toBeTruthy();
+});
+
+test('緊湊範本並排，窄螢幕可操作，復原不影響原圖',async({page,cad})=>{
+  await cad.create();
+  const before=await cad.elements();
+  await page.locator('#design-dutch').click();
+  await page.setViewportSize({width:360,height:710});
+  await cad.button('緊湊路口').click();
+  await expect(cad.dialog).toContainText('中央庇護島 0 座');
+  await expect(cad.field('左轉車道寬 (m)')).toHaveCount(0);
+  expect(await cad.dialog.evaluate(d=>d.scrollWidth<=d.clientWidth && d.getBoundingClientRect().bottom<=innerHeight)).toBeTruthy();
+  await cad.button('建立荷式路口').click();
+  await page.setViewportSize({width:1280,height:850});
+  const after=await cad.elements();
+  expect(after.length).toBeGreaterThan(before.length);
+  await page.keyboard.press('Control+z');
+  expect(await cad.elements()).toEqual(before);
+  await page.keyboard.press('Control+y');
+  expect(await cad.elements()).toEqual(after);
+});
+
+test('街道規劃串接建築線與車輛掃掠，反向須核對，建立後可復原與重開',async({page,cad})=>{
+  await page.getByText('從建築線與車流推算人行道').click();
+  await cad.field('道路角色參考').selectOption('2');
+  await cad.field('現勘與設計條件 · 隨專案儲存').fill('通學與公車轉向');
+  await cad.dialog.getByRole('button',{name:/載入街角練習/}).click();
+  await expect(page.locator('#street-metrics')).toContainText('190.73');
+  const apply=cad.button('建立人行道');
+  await cad.button('右側延伸').click();
+  await expect(apply).toBeDisabled();
+  await cad.button('左側延伸').click();
+  await apply.click();
+  const project=await cad.project();
+  expect(project.cad.streetBrief).toEqual({role:2,notes:'通學與公車轉向'});
+  expect(project.cad.elements).toHaveLength(2);
+  expect(project.cad.elements[1].walkSource.sources).toHaveLength(3);
+  await page.keyboard.press('Control+z');
+  expect(await cad.elements()).toHaveLength(1);
+  await cad.load(project);
+  await page.locator('#design-street').click();
+  await expect(cad.field('道路角色參考')).toHaveValue('2');
+  await expect(apply).toBeDisabled();
+  await cad.dialog.getByRole('checkbox',{name:/重算並取代/}).check();
+  await cad.field('掃掠外加淨距 (m)').fill('0.6');
+  await cad.button('更新人行道').click();
+  const updated=await cad.project();
+  expect(updated.cad.elements).toHaveLength(2);
+  expect(updated.cad.elements[1].walkSource.clearance).toBe(0.6);
+  await page.keyboard.press('Control+z');
+  expect(await cad.elements()).toEqual(project.cad.elements);
+});

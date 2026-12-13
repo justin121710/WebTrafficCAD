@@ -2250,7 +2250,7 @@ export default function CadCanvas({
         if (el.type === 'sketch_circle') {
           // Circle doesn't have simple line-segments, but verticesScr has 5 points (center + 4 boundary cardinal directions),
           // which is covered nicely by Case 1 and Case 3 on center coordinates.
-        } else if (el.type === 'crosswalk' || el.type === 'island' || el.type === 'Sidewalk') {
+        } else if (el.type === 'crosswalk' || el.type === 'island' || el.type === 'Sidewalk' || (el.type === 'bicycle_lane' && el.junction)) {
           // Closed polygon loop edges
           for (let i = 0; i < verticesScr.length; i++) {
             elEdges.push({
@@ -5529,7 +5529,9 @@ export default function CadCanvas({
 
       {picking && !navigating && <div className="absolute bottom-10 left-1/2 -translate-x-1/2 z-20 flex gap-2 p-1 bg-zinc-900 rounded whitespace-nowrap">
         <button className="px-2 py-2 disabled:opacity-40" disabled={!draftPoints.length} onClick={() => setDraftPoints(prev => prev.slice(0, -1))}>退回一點</button>
-        <button className="px-2 py-2" onClick={() => setActiveTool('select')}>取消</button>
+        {activeTool === 'refuge_area'
+          ? <button className="px-2 py-2" onClick={() => onDesignPoints('refuge_area',[])}>返回設定</button>
+          : <button className="px-2 py-2" onClick={() => setActiveTool('select')}>取消</button>}
         {activeTool === 'refuge_area' && <button className="px-3 py-2 rounded bg-teal-200 text-zinc-950 disabled:opacity-40" disabled={draftPoints.length < 3} onClick={finishBoundary}>完成圈選</button>}
       </div>}
       {/* Floating SmartPath Draw Actions Box */}

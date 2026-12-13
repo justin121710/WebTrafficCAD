@@ -99,7 +99,7 @@ export function refugeReportHtml(review: RefugeReview, title: string, date = new
     @media screen and (max-width:740px){body{margin:12px}th,td{padding:4px;font-size:12px}}
   </style></head><body>
   <header><b>WebTrafficCAD　／　道路設計</b><span>${date.toISOString().slice(0,16).replace('T',' ')} UTC</span></header>
-  <h1>行人庇護島淨距檢核</h1><p>${esc(title)}　·　${esc(island.id)}</p>
+  <h1>${island.refuge?.templateRole === 'corner' ? '轉角保護島' : '行人庇護島'}淨距檢核</h1><p>${esc(title)}　·　${esc(island.id)}</p>
   <section><div>島體面積<strong>${invalid ? '無效' : areaOf(polygon).toFixed(3)+' m²'}</strong></div>
   <div>周長<strong>${invalid ? '無效' : perimeter.toFixed(3)+' m'}</strong></div><div>要求淨距<strong>${required.toFixed(3)} m</strong></div>
   <div>可量測組數<strong>${rows.filter(r=>r.usable).length} 組</strong></div>
@@ -111,7 +111,7 @@ export function refugeReportHtml(review: RefugeReview, title: string, date = new
   ${rows.length ? '<table><thead><tr><th>路徑</th><th>車種</th><th>車身／拖車寬 m</th><th>鏡面外凸 m</th><th>最小淨距</th></tr></thead><tbody>'+cells+'</tbody></table>' : '<p class="warn">未找到可檢核的軌跡。</p>'}
   ${missing.length ? '<p class="warn">隱藏或無結果的路徑　'+esc(missing.join('、'))+'</p>' : ''}
   ${unverified.length ? '<p class="warn">未能核對的原始組合　'+esc(unverified.join('、'))+'</p>' : ''}
-  <h2>檢核範圍與限制</h2><p>建島時採用　${esc(island.refuge!.sources.join('、'))}</p>
+  <h2>檢核範圍與限制</h2><p>建島時採用　${esc(island.refuge!.sources.join('、') || '範本概念輪廓，未依掃掠裁切')}</p>
   <small>依目前可見且完成的軌跡，以離散姿態間的車體凸包近似掃掠。原始組合依路徑及車種識別碼核對，幾何與車輛參數可能已變更。請另行核對車種、流向、行人等候及無障礙空間、視距與適用規範。此表僅供設計複核。</small>
   <footer><span>設計人員　　　　　　　　　</span><span>複核人員　　　　　　　　　</span></footer></body></html>`;
 }

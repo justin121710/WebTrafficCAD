@@ -168,6 +168,7 @@ interface PropsPanelProps {
   onDeleteElement: (id: string) => void;
   onGenerateIslandFromCurve: (curve: ThreeCenterCurveElement) => void;
   onReviewPath: (pathId: string, vehicleId: string) => void;
+  onEditRefuge: (island: IslandElement) => void;
   onEditCorner: (curve: ThreeCenterCurveElement) => void;
   /** 將車輛軌跡標線送到軌跡模擬做完整檢核 */
   onSimulatePath?: (el: any) => void;
@@ -193,7 +194,7 @@ export default function PropsPanel({
   onDeleteElement,
   onGenerateIslandFromCurve,
   onEditCorner,
-  projectName, onReviewPath,
+  projectName, onReviewPath, onEditRefuge,
   onSimulatePath,
   onAddElement,
   onSaveHistory,
@@ -353,9 +354,16 @@ export default function PropsPanel({
           <>
             <Section title="一般">
               <Row label="類型">
-                <Select id="line-type-select" value={el.type as string} options={LINE_TYPES.map(t => [t, LINE_LABELS[t]] as [string, string])} onChange={t => { onSaveHistory?.(); update({ type: t }); }} />
+                {el.type === 'Sidewalk' && el.walkSource ? <Val>建築線推算人行道</Val> :
+                  el.type === 'Sidewalk' && el.separator ? <Val>實體分隔帶</Val> :
+                  <Select id="line-type-select" value={el.type as string} options={LINE_TYPES.map(t => [t, LINE_LABELS[t]] as [string, string])} onChange={t => { onSaveHistory?.(); update({ type: t }); }} />}
               </Row>
               {layerRow(el)}
+              {el.type==='Sidewalk' && el.walkSource && <>
+                <Row label="建立時延伸"><Val>{el.walkSource.side===1 ? '左' : '右'}側 {m(el.walkSource.depth)}</Val></Row>
+                <Row label="掃掠淨距"><Val>{m(el.walkSource.clearance)}</Val></Row>
+                <Note>{el.walkSource.sources.join('、')}。變更街廓或軌跡後，請從街道規劃重算鋪面。</Note>
+              </>}
             </Section>
             <Section title="幾何">
               <Row label="長度"><Val>{m(getLineElementLength(e))}</Val></Row>
@@ -389,6 +397,12 @@ export default function PropsPanel({
       }
 
       case 'bicycle_lane':
+        if (el.junction) return <Section title="自行車道銜接面">
+          {layerRow(el)}
+          <Row label="面積"><Val>{areaOf(el.points).toFixed(3)} m²</Val></Row>
+          <Note>此鋪面銜接直行與轉彎車道。調整曲線後請一併核對接縫。</Note>
+          <Actions>{del()}</Actions>
+        </Section>;
         return (
           <>
             <Section title="自行車道">
@@ -493,13 +507,15 @@ export default function PropsPanel({
         if (island.refuge) {
           const poly = getElementPrimitives(island).find(pr => pr.kind === 'poly');
           return <>
-            <Section title="行人庇護島">
+            <Section title={island.refuge.templateRole === 'corner' ? '轉角保護島' : island.refuge.templateRole === 'median' ? '中央庇護島' : '行人庇護島'}>
               {layerRow(el)}
               <Row label="面積"><Val>{areaOf(poly?.pts ?? island.points).toFixed(3)} m²</Val></Row>
               {!!island.refuge.radius && <Row label="圓角上限"><Val>{m(island.refuge.radius, 3)}</Val></Row>}
-              <Row label="建立時淨距"><Val>{m(island.refuge.clearance, 3)}</Val></Row>
+              <Row label={island.refuge.sources.length ? "建立時淨距" : "預設檢核淨距"}><Val>{m(island.refuge.clearance, 3)}</Val></Row>
               <Row label="節點數"><Val>{island.points.length}</Val></Row>
-              <Note>{island.refuge.sources.join('、')}</Note>
+              <Actions><Btn primary id="edit-refuge" onClick={() => onEditRefuge(island)}>重新設計庇護島</Btn></Actions>
+              {island.previousRefuge && <Note>已保留前版，可在重新設計時比較或換回。</Note>}
+              <Note>{island.refuge.sources.join('、') || '範本概念輪廓，尚未依車輛掃掠裁切。請完成軌跡後重新設計。'}</Note>
               <Note>島體隱藏後仍參與檢核，輪廓不隨軌跡自動改變。</Note>
               <RefugeChecks projectName={projectName} island={island} review={onReviewPath}/>
             </Section>

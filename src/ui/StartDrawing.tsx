@@ -1,4 +1,5 @@
-import { ArrowRight, FilePlus2, FolderOpen, X } from 'lucide-react';
+import { ArrowRight, Bike, FilePlus2, FolderOpen, X } from 'lucide-react';
+import { version } from '../../package.json';
 
 function RoadSketch() {
   return <svg viewBox="0 0 168 160" aria-hidden="true" className="w-[168px] shrink-0">
@@ -21,17 +22,20 @@ function RoadSketch() {
   </svg>;
 }
 
-export function StartDrawing({ create, open, dismiss, sample }: {
-  create: () => void; open: () => void; dismiss: () => void; sample: () => void;
+export function StartDrawing({ create, open, dismiss, sample, dutch, street }: {
+  create: () => void; open: () => void; dismiss: () => void; sample: () => void; dutch: () => void; street: () => void;
 }) {
   return <section id="start-drawing" aria-label="開始繪圖" className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(530px,calc(100%-32px))] bg-[#20262e]/98 border border-[#435160] shadow-2xl rounded-xl overflow-hidden">
     <button onClick={dismiss} aria-label="關閉開始繪圖" className="absolute right-1 top-1 p-2 hover:text-white text-slate-400"><X size={17}/></button>
     <div className="flex items-center justify-between gap-4 pl-6 py-5">
       <div className="pr-4 sm:pr-0 flex-1">
-        <div className="text-teal-300 tracking-wide font-semibold mb-1">WebTrafficCAD</div>
+        <div className="text-teal-300 tracking-wide font-semibold mb-1">WebTrafficCAD <span className="ml-1 text-slate-400 font-normal">{version}</span></div>
         <h1 className="text-[21px] font-semibold text-slate-50 mb-4">開始設計路口</h1>
         <button onClick={create} className="w-full flex items-center justify-between font-semibold bg-teal-200 text-slate-950 px-3 py-3 rounded-md hover:bg-teal-100">
           ＋ 設計十字路口 <ArrowRight size={16}/>
+        </button>
+        <button onClick={dutch} className="mt-2 w-full flex gap-2 items-center font-semibold text-teal-200 border border-teal-200/40 px-3 py-2.5 rounded-md hover:bg-teal-300/10">
+          <Bike size={17}/>荷式保護路口<ArrowRight className="ml-auto" size={16}/>
         </button>
         <div className="flex gap-4 mt-3 text-slate-200">
           <button onClick={open} className="flex items-center gap-1.5 hover:text-teal-200 py-1"><FolderOpen size={16}/>開啟專案</button>
@@ -40,6 +44,10 @@ export function StartDrawing({ create, open, dismiss, sample }: {
       </div>
       <div className="hidden sm:block mr-6"><RoadSketch/></div>
     </div>
+    <button onClick={street} className="w-full px-6 py-2.5 flex gap-2 items-center border-t border-white/10 hover:bg-white/5 text-left">
+      <span className="rounded text-teal-200 bg-teal-300/10 px-2 py-1">街道規劃</span>
+      <span className="flex-1">從建築線與車流推算人行道</span><ArrowRight size={16}/>
+    </button>
     <button onClick={sample} className="w-full px-6 py-3 flex gap-2 items-center border-t border-white/10 bg-black/10 hover:bg-white/5 text-left">
       <span className="rounded text-teal-200 bg-teal-300/10 px-2 py-1">範例</span>
       <span className="flex-1">用車輛軌跡找出庇護島</span><ArrowRight size={16}/>

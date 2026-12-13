@@ -75,6 +75,22 @@ function roundCorners(points: Pt[], radius: number) {
   return outline;
 }
 
+export function bufferedSweeps(near:Pt[][], clearance:number, origin:Pt) {
+    let union = unionPolygons(near.map(h => expandConvex(h, clearance)));
+    if (!union.length) {
+      // 幾乎重合的掃掠邊可能令浮點布林運算失敗。以局部微米整數重算，
+      // 額外外擴 2 μm 抵銷雙軸取整誤差，不得縮減指定淨距。
+      const o = origin, scale = 1e6;
+      const grid = near.map(h => expandConvex(h, clearance + 2 / scale).map(p => ({
+        x: Math.round((p.x - o.x) * scale), y: Math.round((p.y - o.y) * scale),
+      })));
+      union = unionPolygons(grid).map(poly => poly.map(ring => ring.map(p => ({
+        x: o.x + p.x / scale, y: o.y + p.y / scale,
+      }))));
+    }
+    return union;
+}
+
 export function findRefuges({ boundary, clearance, hulls, radius = 0 }: RefugeInput): RefugeResult {
   const fail = (error: string): RefugeResult => ({ candidates: [], excluded: [], holes: 0, error });
   const invalid = boundaryError(boundary);
@@ -89,18 +105,7 @@ export function findRefuges({ boundary, clearance, hulls, radius = 0 }: RefugeIn
   const outside = '圈選範圍與掃掠及淨距帶沒有交集，請重新圈選或檢查軌跡。';
   if (!near.length) return fail(outside);
   try {
-    let union = unionPolygons(near.map(h => expandConvex(h, clearance)));
-    if (!union.length) {
-      // 幾乎重合的掃掠邊可能令浮點布林運算失敗。以局部微米整數重算，
-      // 額外外擴 2 μm 抵銷雙軸取整誤差，不得縮減指定淨距。
-      const o = boundary[0], scale = 1e6;
-      const grid = near.map(h => expandConvex(h, clearance + 2 / scale).map(p => ({
-        x: Math.round((p.x - o.x) * scale), y: Math.round((p.y - o.y) * scale),
-      })));
-      union = unionPolygons(grid).map(poly => poly.map(ring => ring.map(p => ({
-        x: o.x + p.x / scale, y: o.y + p.y / scale,
-      }))));
-    }
+    const union = bufferedSweeps(near,clearance,boundary[0]);
     if (!union.length) return fail('掃掠聯集計算失敗，請縮小圈選範圍。');
     const ring = (pts: Pt[]) => pts.map((p): clipping.Pair => [p.x, p.y]);
     const open = (pts: clipping.Ring) => pts.slice(0, -1).map(([x,y]) => ({ x, y }));

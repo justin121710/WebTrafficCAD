@@ -1,0 +1,110 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8">
+<title>日本與荷蘭街道設計研究｜WebTrafficCAD</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box}body{margin:0;font:10.4pt/1.64 "Noto Sans CJK TC","Microsoft JhengHei",sans-serif;color:#203642}
+article{width:210mm;height:296mm;padding:14mm 16mm 17mm;position:relative;break-after:page}
+article:last-child{break-after:auto}header,footer{display:flex;align-items:center;justify-content:space-between;color:#48636e;font-size:9pt;letter-spacing:.5px}
+header{border-top:4px solid #0c7a72;padding-top:2mm}header b{color:#106c62}
+footer{position:absolute;bottom:10mm;left:16mm;right:16mm;padding-top:2mm;border-top:1px solid #b8c8cd}
+h1{font-size:23pt;line-height:1.35;margin:6mm 0 2mm;color:#123241}
+h2{font-size:13pt;line-height:1.45;margin:4mm 0 1mm;color:#086960}
+p{margin:0 0 2mm}strong{color:#086960}.lead{color:#465f6c;font-size:11.3pt;margin:0 0 5mm}
+aside{margin-top:4mm;padding:3.2mm 4mm;background:#e8f3f0;border-left:3px solid #0c7a72}
+.row,.two{display:grid;grid-template-columns:1fr 1fr;gap:5mm;align-items:start}
+.row{grid-template-columns:1.12fr 1fr}img{width:100%;display:block;border-radius:2mm}
+small,figcaption{display:block;color:#546e79;font-size:9pt;line-height:1.6;margin-top:1.4mm}
+figure{margin:0}table{border-collapse:collapse;width:100%;font-size:10pt;line-height:1.5;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid #cedadd;text-align:left;padding:2.2mm 2.5mm;vertical-align:top}
+th{background:#edf3f5;color:#27485a}td:first-child{white-space:nowrap;font-weight:bold;color:#0b7368}
+a{color:#00675d;text-underline-offset:2px}sup{font-size:8pt;color:#087e76}.refs{font-size:9.2pt;line-height:1.6}.refs p{margin:1.4mm 0}.refs a{font-weight:bold}
+.stats{padding:3mm 4mm;background:#112832;color:#eaf4f4;border-radius:2mm;display:flex;justify-content:space-between}
+.stats b{display:block;font-size:17pt;color:#91e8d6}
+article:nth-of-type(2) td,article:nth-of-type(2) th{padding-top:1.45mm;padding-bottom:1.45mm}
+article:nth-of-type(2) p:not(.lead){line-height:1.55}
+</style>
+<article>
+<header><b>WebTrafficCAD　／　設計研究</b><span>01　街道與路網</span></header>
+<h1>日本與荷蘭如何規劃一個路口</h1>
+<p class="lead">先釐清街道服務誰、哪些路徑必須連續，再決定車道與轉角需要多少空間。以下把兩張航照中的配置轉成可在圖面上比較的方案。</p>
+<div class="row">
+<figure><img src="{{main}}"><figcaption>圖 1　由軟體重新設計的正交路口示例。紅色為自行車鋪面，青線為示意建築線和島緣，灰色為島體及行人等候區。</figcaption></figure>
+<div><h2 style="margin-top:0">第一張圖的左轉需求</h2>
+<p>主路進口有方向箭頭、楔形標線及中央島開口。沿車流回溯，可把左轉車輛等候的位置、車道逐漸展開的位置與行人過街點分開檢查。</p>
+<h2>第二張圖的轉角</h2>
+<p>紅色鋪面順著街角轉彎，直行則沿穿越帶通過路口。不同角落的島形、等候面及進口車道配置並不相同，應逐角設計。</p>
+<small>照片僅供辨識配置。未由影像推算實際寬度、地籍、速限、號誌或優先順序。圖 1 未套用實測車流。</small>
+</div></div>
+<h2>荷蘭先分道路功能，再判斷如何分配空間 <sup>1–4</sup></h2>
+<table><tr><th>都市道路角色</th><th>要確認的需求</th><th>設計時先檢查</th></tr>
+<tr><td>ETW30　住宅出入</td><td>日常出入、步行與街上活動</td><td>分流過境交通、使低速環境可信，再評估混流。</td></tr>
+<tr><td>GOW30　聯絡兼出入</td><td>承擔通行又有頻繁進出，或難以安全配置 50 km/h 道路</td><td>沿街出入口、速度管理、分隔及路口過渡。限速 30 仍須檢查衝突。</td></tr>
+<tr><td>GOW50　區域聯絡</td><td>集散車流、連接居住區與路網</td><td>自行車分隔、側街穿越、視線和轉彎衝突。優先檢討單向自行車道。</td></tr></table>
+<aside><strong>日本從街道兩側一起看。　</strong>國土交通省的街道設計指引把路面、沿街土地、建物與活動放在一起考量。現勘時記錄校門、商店、卸貨、車庫和公車站，並分清建築立面、法定建築線與道路用地界線。<sup>8</sup></aside>
+<footer><span>街道規劃與保護型路口　／　方案設計參考</span><b>01　／　04</b></footer></article>
+<article>
+<header><b>WebTrafficCAD　／　設計研究</b><span>02　方案比較</span></header>
+<h1>把左轉車道與自行車轉彎分開設計</h1>
+<p class="lead">以右側通行的四岔正交路口試算。先看整段能否容納儲車與漸變，再放大路口，檢查自行車直行、轉向、行人等候及島緣之間的關係。</p>
+<div class="two">
+<figure><img src="{{full}}"><figcaption>圖 2　主次道路的完整路段。東、西側進口使用中央預留空間，左轉車道末端以斜紋漸變，兩側直行車道保持對正。</figcaption></figure>
+<figure><img src="{{compact}}"><figcaption>圖 3　緊湊路口細部。取消中央島和左轉附加車道，改成一次穿越。兩圖縮放不同，請以圖內比例尺比對。</figcaption></figure>
+</div>
+<h2>以東側路臂為例　／　尺寸均為試算輸入，單位為公尺</h2>
+<table><tr><th>項目</th><th>主次道路</th><th>緊湊路口</th></tr>
+<tr><td>機動車道與中央島</td><td>3.1 ＋ 3.0 左轉 ＋ 2.5 島 ＋ 3.1 ＝ 11.7</td><td>3.0 ＋ 3.0 ＝ 6.0</td></tr>
+<tr><td>最長單段機動車道穿越</td><td>6.1，另一段 3.1，須能在中央等候</td><td>6.0，一次通過</td></tr>
+<tr><td>儲車長度／漸變段</td><td>24 ／ 24，從停止線往上游共 48</td><td>無附加車道</td></tr>
+<tr><td>自行車道寬／穿越退縮</td><td>2.4 ／ 5.0</td><td>2.2 ／ 3.5</td></tr>
+<tr><td>自行車轉彎／島內弧半徑</td><td>5.0 ／ 5.0</td><td>4.0 ／ 4.0</td></tr>
+<tr><td>兩側自行車道外緣間距</td><td>11.7 ＋ 2 × (5.0 ＋ 2.4) ＝ 26.5</td><td>17.4，未含外側人行道</td></tr></table>
+<h2>把路權與幾何分別核對 <sup>4–7, 9–10</sup></h2>
+<p>日本指引強調直行的連續性和方向辨識。示例以直線跨越衝突區，以相切貝茲曲線近似四分之一圓轉彎，並用平滑曲線銜接路段。日本左側通行的近側左轉衝突，在本例應檢查汽車右轉。紅色鋪面本身不能確立路權。</p>
+<p>荷蘭研究分析 540 處市區無號誌優先路口，觀察到自行車道外偏 2 至 5 m 與較低事故機率相關。這是特定樣本的關聯。軟體從相交機動車道邊線量至自行車穿越帶近緣，量測定義不可直接等同研究變數，也不能直接推論號誌路口的效果。</p>
+<footer><span>附加車道應依尖峰排隊、設計速度、減速需求與可用路幅複核</span><b>02　／　04</b></footer></article>
+<article>
+<header><b>WebTrafficCAD　／　設計研究</b><span>03　幾何推算</span></header>
+<h1>從建築線推算人行道，另評估庇護島</h1>
+<p class="lead">開啟「街道規劃」並載入街角練習。這個案例獨立於前頁的荷式範本，使用三條教學用小客車軌跡，示範車流如何限制路緣位置。</p>
+<div class="stats"><span>沿建築線貼接<b>34.00 m</b></span><span>街角延伸深度<b>9.00 m</b></span><span>外加淨距<b>0.30 m</b></span><span>保留鋪面面積<b>190.73 m²</b></span></div>
+<div class="row" style="margin-top:5mm">
+<figure><img src="{{walk}}"><figcaption>圖 4　青線為建築線，紅色為車體掃掠加淨距，綠色為候選人行道。左下方的小空隙與建築線分離，未計入人行道。</figcaption></figure>
+<div><h2 style="margin-top:0">如何得到綠色區域</h2>
+<p>從圖中圓點起沿街廓向左、再向上繪製建築線。選「左側延伸」取得朝道路的候選帶。換方向繪製時，延伸側也要交換。</p>
+<p>從候選帶扣除三組車身掃掠聯集與外加淨距，再扣除自行車鋪面、行穿帶、既有鋪面及島體。只保留與建築線共邊的無孔區域。</p></div></div>
+<h2>把兩國的規劃方法用在同一份圖面 <sup>5, 8–12</sup></h2>
+<table><tr><th>工作階段</th><th>工具操作</th><th>下一步的判斷依據</th></tr>
+<tr><td>01　現勘與定位</td><td>記錄道路角色、測量界址、交通量和沿街需求，按街廓繪製建築線。</td><td>確認權屬、騎行路網、通學與轉乘需求。現地有無設施物占用空間？</td></tr>
+<tr><td>02　比較配置</td><td>試算左轉車道、轉角、行人等候區與自行車道，再對位現況。</td><td>檢查左轉回堵、轉向速度、視線遮擋、行人可用淨寬與分段等候容量。</td></tr>
+<tr><td>03　檢核車流</td><td>依進出口及設計車種畫軌跡，包含直行、轉向、迴轉和出入需求。</td><td>有無漏掉大型車或實際流向？路徑是否可行？有無侵入建築線或行人區？</td></tr>
+<tr><td>04　調整與複核</td><td>建立人行道。另圈定可設島範圍，扣除掃掠後比較圓角與淨距。</td><td>實地檢驗、收集意見及營運資料。若有衝突，回到前面修改配置並重新計算。</td></tr></table>
+<aside><strong>保留空間給人。　</strong>阿姆斯特丹 Czaar Peterstraat 與 Cruquiuskade 路口曾縮小島體、拓寬自行車通行及等候空間。空隙即使容得下島體，也應先確認不會阻斷步行、輪椅、嬰兒車或自行車路徑。</aside>
+<footer><span>依實際車種、車速與流向重算。單一面積無法證明通道全程具有足夠淨寬。</span><b>03　／　04</b></footer></article>
+<article>
+<header><b>WebTrafficCAD　／　設計研究</b><span>04　資料來源與限制</span></header>
+<h1>哪些判斷還要工程人員確認</h1>
+<p class="lead">此流程整合兩國的設計考量與 CAD 計算。建築線延伸差集是軟體採用的幾何方法，兩國文件並未規定使用這一演算法。下列底線文字可開啟來源。</p>
+<h2>荷蘭　／　功能分級、路網、路口與實證</h2>
+<div class="refs">
+<p>1　<a href="https://zoek.officielebekendmakingen.nl/stcrt-2023-17618.html">荷蘭政府．Staatscourant 2023, 17618</a>　市區 ETW30、GOW50 與 GOW30 的背景及適用情境。</p>
+<p>2　<a href="https://www.crow.nl/kennisproducten/handreiking-voorlopige-inrichtingskenmerken-gow30/">CROW．GOW30 初步配置建議</a>　公開說明涉及路段、路口和銜接處。未引用完整手冊的付費尺寸表。</p>
+<p>3　<a href="https://dutchcycling.nl/our-expertise/hardware/">Dutch Cycling Embassy．Hardware</a>　路網連貫、直接、安全、舒適與吸引力。</p>
+<p>4　CROW Fietsberaad．<a href="https://www.crow.nl/kennisproducten/fietsberaadnotitie-aanpak-veiligheid-kruispunten-met-tweerichtingsfietspaden/">雙向自行車道交叉口安全</a>及<a href="https://www.crow.nl/kennisproducten/fietsberaadnotitie-fietsoversteken-in-de-voorrang/">自行車優先穿越</a>　公開說明涵蓋行車方向與道路功能。</p>
+<p>5　<a href="https://www.crow.nl/kennisproducten/toolbox-fietsvriendelijke-kruispunten-in-amsterdam/">CROW．阿姆斯特丹自行車友善路口工具箱</a>　參考公開案例中縮島、調整標線及拓寬穿越空間的實務。</p>
+<p>6　<a href="https://doi.org/10.1016/j.aap.2010.11.005">Schepers 等，2011．Road factors and bicycle–motor vehicle crashes at unsignalized priority intersections</a>　研究摘要記載四年共 339 起未讓路事故。樣本與研究設計限制因果推論。</p>
+<p>7　<a href="https://bicycledutch.wordpress.com/2014/02/23/junction-design-in-the-netherlands/">Bicycle Dutch．Junction design in the Netherlands</a>　設計師 Dick van Veen 談轉角島、轉向與自行車退縮的關係。此為實務訪談。</p>
+</div>
+<h2>日本　／　街道活動、交叉口、設計車輛與通用設計</h2>
+<div class="refs">
+<p>8　<a href="https://www.mlit.go.jp/toshi/toshi_gairo_fr_000055.html">國土交通省．ストリートデザインガイドライン</a>　沿街土地、建物、公共空間與街道營運。</p>
+<p>9　<a href="https://www.mlit.go.jp/road/road/bicycle/pdf/guideline.pdf">國土交通省、警察廳．安全で快適な自転車利用環境創出ガイドライン，2024 年 6 月</a>　I-1 至 I-3 規劃流程，II-50 至 II-51 分隔連續、直行、方向辨識、轉向衝突和空間受限的處理。</p>
+<p>10　<a href="https://laws.e-gov.go.jp/law/345CO0000000320">e-Gov．道路構造令</a>　第 11 條之 2 討論行人等候空間，第 27 條涵蓋平面交叉、轉向車道、交通島、視線和依設計速度調整漸變。</p>
+<p>11　<a href="https://www.mlit.go.jp/road/sign/kouzourei_kaisetsu.html">國土交通省．道路構造令の各規定の解説</a>　道路類別、設計車輛、設計速度、寬度組成與視距。</p>
+<p>12　<a href="https://www.mlit.go.jp/road/road/traffic/bf/kijun/kijun.html">國土交通省．道路の移動等円滑化に関するガイドライン</a>　通用設計與道路設施無障礙複核。</p>
+</div>
+<h2>交付前的現場核對</h2>
+<table><tr><td>上學與下課</td><td>觀察校門口排隊最深時段，確認等候人群不會把其他人擠進自行車道。</td></tr>
+<tr><td>尖峰車流</td><td>記錄左轉隊尾及回堵時間，核對是否超出儲車段或遮擋過街視線。</td></tr>
+<tr><td>步行全程</td><td>由一側建築出入口走至另一側，逐段檢查輪椅迴轉、坡道、穿越時間和島上等候。</td></tr></table>
+<aside><strong>使用界線。　</strong>車身掃掠以相鄰離散姿態的凸包近似，淨距以外切十二邊形近似。未計入的車流、隱藏路徑及錯誤車種都會影響可用空間。標線採軟體圖例。實施前須依所在地規範檢查路權、號誌、設計速度、排水、高程、視距、無障礙及用地，並由專業人員複核。</aside>
+<footer><span>所有平面圖與數值取自 WebTrafficCAD 方案試算　／　不作施工放樣依據</span><b>04　／　04</b></footer></article></html>

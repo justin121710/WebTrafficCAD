@@ -2,6 +2,15 @@ import type { Point2D } from './types';
 
 const point = (p: Point2D) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
 const positive = (v: number) => Number.isFinite(v) && v > 0;
+const polygon = (p: unknown) => Array.isArray(p) && p.length >= 3 && p.every(point);
+const strings = (v: unknown) => Array.isArray(v) && v.every(s => typeof s === 'string');
+function validDesign(r: any) {
+  return r && Number.isFinite(r.clearance) && r.clearance >= 0 &&
+    (r.radius == null || (Number.isFinite(r.radius) && r.radius >= 0)) &&
+    (r.templateRole == null || ['corner','median'].includes(r.templateRole)) &&
+    strings(r.sources) && (r.sourceKeys == null || (strings(r.sourceKeys) && r.sourceKeys.length === r.sources.length)) &&
+    (r.excludedKeys == null || strings(r.excludedKeys)) && (r.boundary == null || polygon(r.boundary));
+}
 const pointFields: Record<string, string[]> = {
   sketch_circle:['center'], parking_space:['p1','p2'], text:['p'], road_text:['p'], road_arrow:['p'],
   angular_dimension:['center','pStart1','pStart2'], crosswalk:['pA1','pA2','pB1','pB2'],
@@ -32,12 +41,20 @@ export function projectError(data: any): string {
         return bad + '的節點不足。';
     }
     if (el.type === 'three_center_curve' && ![el.R1,el.R2,el.R3].every(positive)) return bad + '的曲線半徑無效。';
-    if (el.refuge && (!Number.isFinite(el.refuge.clearance) || el.refuge.clearance < 0 ||
-        (el.refuge.radius != null && (!Number.isFinite(el.refuge.radius) || el.refuge.radius < 0)) ||
-        (el.refuge.sourceKeys != null && (!Array.isArray(el.refuge.sourceKeys) ||
-          el.refuge.sourceKeys.some((key: unknown) => typeof key !== 'string') || el.refuge.sourceKeys.length !== el.refuge.sources?.length)) ||
-        !Array.isArray(el.refuge.sources) || el.refuge.sources.some((s: unknown) => typeof s !== 'string')))
+    const walk=el.walkSource;
+    if (walk != null && (el.type!=='Sidewalk' || typeof walk.lineId!=='string' || ![1,-1].includes(walk.side) ||
+        !positive(walk.depth) || !Number.isFinite(walk.clearance) || walk.clearance<0 || !strings(walk.sources)))
+      return bad + '的人行道來源資料不完整。';
+    if (el.separator != null && (el.type !== 'Sidewalk' || typeof el.separator !== 'boolean'))
+      return bad + '的分隔帶資料無效。';
+    if (el.junction != null && (el.type !== 'bicycle_lane' || typeof el.junction !== 'boolean' || (el.junction && !polygon(el.points))))
+      return bad + '的自行車道銜接面無效。';
+    if (el.refuge != null && (el.type !== 'island' || !validDesign(el.refuge)))
       return bad + '的庇護島檢核資料不完整。';
+    const old = el.previousRefuge;
+    if (old != null && (!el.refuge || !validDesign(old.refuge) || !polygon(old.points) ||
+        [old.cpLeft,old.cpRight].some(cp => cp != null && (!polygon(cp) || cp.length !== old.points.length))))
+      return bad + '的庇護島前版資料不完整。';
     if (el.type === 'sketch_circle' && !positive(el.radius)) return bad + '的圓半徑無效。';
     if (['text','road_text'].includes(el.type) && typeof el.text !== 'string') return bad + '的文字無效。';
     if (['stripeWidth','hatchSpacing'].some(k => el[k] != null && !positive(el[k])) ||

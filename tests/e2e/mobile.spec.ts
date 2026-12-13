@@ -1,6 +1,8 @@
 import { test, expect } from './cad';
 
-test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+// Firefox 支援觸控及窄視窗，但不支援 Playwright 的 isMobile 選項。
+test.use({ viewport: { width: 390, height: 780 }, hasTouch: true,
+  isMobile: async ({ browserName }, use) => use(browserName !== 'firefox') });
 
 test('窄畫布保留全寬，側邊面板能選取整層，轉成橫向會收合功能區', async ({ page, cad }) => {
   const canvas = page.locator('canvas').first();
@@ -33,7 +35,7 @@ test('窄畫布保留全寬，側邊面板能選取整層，轉成橫向會收�
   await expect(page.getByRole('dialog', { name: '軌跡模擬' })).toBeVisible();
 });
 
-test('畫到一半可單指平移與雙指縮放，返回後從原節點繼續繪製', async ({ page, cad }) => {
+test('畫到一半可單指平移與雙指縮放，返回後從原節點繼續繪製', { tag:'@cdp' }, async ({ page, cad }) => {
   await cad.create();
   const original = await cad.elements();
   await page.locator('#tool-btn-white_solid').tap();

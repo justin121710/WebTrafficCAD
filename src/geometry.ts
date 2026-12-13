@@ -1,3 +1,4 @@
+import { sub } from './simulation/geom';
 import { Point2D, ThreeCenterCurveElement, IslandElement, CadElement, CrosswalkElement } from './types';
 import { CadDesignVehicle, cadVehicle } from './simulation/vehicles';
 import { resample } from './simulation/pathBuilder';
@@ -213,10 +214,10 @@ export function computeBezierNormalOffsets(
 
     if (i === 0) {
       const next = tPoints[i + 1];
-      tangent = { x: next.x - pt.x, y: next.y - pt.y };
+      tangent = distance(cpStart,pStart)>1e-9 ? sub(cpStart,pStart) : distance(cpEnd,pStart)>1e-9 ? sub(cpEnd,pStart) : sub(next,pt);
     } else if (i === tPoints.length - 1) {
       const prev = tPoints[i - 1];
-      tangent = { x: pt.x - prev.x, y: pt.y - prev.y };
+      tangent = distance(pEnd,cpEnd)>1e-9 ? sub(pEnd,cpEnd) : distance(pEnd,cpStart)>1e-9 ? sub(pEnd,cpStart) : sub(pt,prev);
     } else {
       const prev = tPoints[i - 1];
       const next = tPoints[i + 1];

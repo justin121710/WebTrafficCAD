@@ -53,6 +53,9 @@ export interface BaseElement {
 }
 
 export interface LineElement extends BaseElement {
+  /** 實體分隔帶與人行道分開計量。 */
+  separator?: boolean;
+  walkSource?: {lineId:string; side:1|-1; depth:number; clearance:number; sources:string[]};
   type: 'guideline' | 'yellow_double' | 'white_double' | 'white_dashed' | 'yellow_dashed' | 'white_solid' | 'crossing_dashed' | 'stop_line' | 'yield_line' | 'Sidewalk' | 'reversible_lane' | 'red_solid' | 'yellow_solid';
   p1?: Point2D;
   p2?: Point2D;
@@ -90,9 +93,28 @@ export interface ThreeCenterCurveElement extends BaseElement {
   points: Point2D[];
 }
 
+export interface RefugeDesign {
+  templateRole?: 'corner' | 'median';
+  clearance: number;
+  radius?: number;
+  sources: string[];
+  sourceKeys?: string[];
+  excludedKeys?: string[];
+  boundary?: Point2D[];
+}
+
+// 前版只存輪廓和計算條件。不可遞迴包含歷次版本或參與出圖、計量和障礙檢核。
+export interface RefugeSnapshot {
+  points: Point2D[];
+  cpLeft?: Point2D[];
+  cpRight?: Point2D[];
+  refuge: RefugeDesign;
+}
+
 export interface IslandElement extends BaseElement {
   type: 'island';
-  refuge?: { clearance: number; radius?: number; sources: string[]; sourceKeys?: string[] };
+  refuge?: RefugeDesign;
+  previousRefuge?: RefugeSnapshot;
   outerCurveId?: string; // Associated three center curve
   points: Point2D[]; // Polygon vertices
   cpLeft?: Point2D[];
@@ -183,6 +205,9 @@ export interface ParkingSpaceElement extends BaseElement {
 
 export interface BicycleLaneElement extends BaseElement {
   type: 'bicycle_lane';
+  trackSurface?: boolean;
+  /** 直行與彎道之間的共用鋪面，以閉合外框計量。 */
+  junction?: boolean;
   points: Point2D[];
   cpLeft: Point2D[];
   cpRight: Point2D[];

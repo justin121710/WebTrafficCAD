@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { IslandElement, Point2D as Pt } from '../types';
-import { newId } from '../simulation/model';
+import { newId, type SimDoc } from '../simulation/model';
 import type { ResultEntry } from '../simulation/store';
 import { bboxOf } from '../simulation/geom';
 import { boundaryError, findRefuges, type RefugeResult } from '../refuge';
+import { compareRefuges, omittedSources, refugeDesign, replaceRefuge, sameDesign } from '../refugeDesign';
+import { reviewRefuge } from '../refugeReview';
+import { RefugeComparisonPanel, RefugeOverlay } from './RefugeComparison';
 
 export interface RefugeDraft {
   example?: boolean;
+  original?: IslandElement;
+  doc: SimDoc;
   radius?: number;
   entries: ResultEntry[];
   selected: string[];
@@ -27,14 +32,14 @@ function movement(e: ResultEntry) {
   return Math.abs(degrees) < 30 ? '直行' : Math.abs(degrees) > 150 ? '迴轉' : degrees > 0 ? '左轉' : '右轉';
 }
 
-function CandidateMap({ boundary, result, selected, choose }: {
-  boundary: Pt[]; result: RefugeResult; selected: number; choose: (i: number) => void;
+function CandidateMap({ boundary, result, selected, choose, current }: {
+  boundary: Pt[]; result: RefugeResult; selected: number; choose: (i: number) => void; current?: Pt[];
 }) {
-  const b = bboxOf(boundary);
+  const b = bboxOf(current ? [...boundary, ...current] : boundary);
   const zoom = 330 / Math.max(b.maxX - b.minX, b.maxY - b.minY);
   const xy = (p: Pt) => [180 + zoom * (p.x - (b.maxX + b.minX)/2), 180 - zoom * (p.y - (b.maxY + b.minY)/2)];
   const path = (pts: Pt[]) => 'M' + pts.map(p => xy(p).join(',')).join('L') + 'Z';
-  return <svg viewBox="0 0 360 360" role="img" aria-label="掃掠與候選庇護島預覽" className="w-full rounded bg-[#11151b]">
+  return <svg viewBox="0 0 360 360" role="img" aria-label="掃掠與候選庇護島預覽" className="w-full max-h-[43dvh] rounded bg-[#11151b]">
     <path d={path(boundary)} stroke="#94a3b8" strokeDasharray="4 3" fill="none" />
     {result.excluded.map((poly,i) => <path key={i} d={poly.map(path).join(' ')} fillRule="evenodd" fill="#753c39" stroke="#f08f77" strokeWidth="0.6"/>)}
     {result.candidates.map((c,i) => {
@@ -45,12 +50,13 @@ function CandidateMap({ boundary, result, selected, choose }: {
         {c.diameter * zoom > 12 && <text x={x} y={y+4} textAnchor="middle" fontSize="12" fill="white">{i+1}</text>}
       </g>;
     })}
+    {!!current?.length && <path d={path(current)} fill="none" stroke="#ffc876" strokeWidth="2" strokeDasharray="5 3" pointerEvents="none"/>}
   </svg>;
 }
 
-export function RefugeDesigner({ initial, onDraw, onSim, onApply, onClose }: {
+export function RefugeDesigner({ initial, onDraw, onSim, onApply, onClose, onExport }: {
   initial: RefugeDraft; onDraw: (draft: RefugeDraft) => void; onSim: () => void;
-  onApply: (island: IslandElement) => void; onClose: () => void;
+  onApply: (island: IslandElement) => void; onClose: () => void; onExport: (csv: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -58,7 +64,9 @@ export function RefugeDesigner({ initial, onDraw, onSim, onApply, onClose }: {
     node.showModal();
     return () => node.close();
   }, []);
-  const { entries, hidden, boundary } = initial;
+  const { entries, hidden, boundary, original, doc } = initial;
+  const [previous, setPrevious] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
   const [selected, setSelected] = useState(initial.selected);
   const [clearance, setClearance] = useState(initial.clearance);
   const [radius, setRadius] = useState(initial.radius ?? 0);
@@ -71,9 +79,10 @@ export function RefugeDesigner({ initial, onDraw, onSim, onApply, onClose }: {
     !(radius >= 0 && radius <= 20) ? '請輸入 0 至 20 m 的圓角半徑。' :
     !(clearance >= 0 && clearance <= 20) ? '請輸入 0 至 20 m 的淨距。' : '';
   const invalidBoundary = boundary.length ? boundaryError(boundary) : '';
-  const canCompute = boundary.length > 0 && !blocking && !invalidBoundary;
+  const canCompute = !previous && boundary.length > 0 && !blocking && !invalidBoundary;
   useEffect(() => {
     choose(-1);
+    setAcknowledged(false);
     if (!canCompute) return;
     let worker: Worker | undefined;
     let fallback: ReturnType<typeof setTimeout> | undefined;
@@ -95,20 +104,43 @@ export function RefugeDesigner({ initial, onDraw, onSim, onApply, onClose }: {
   const candidate = result?.candidates[index];
   const missing = ['直行','左轉','右轉','迴轉'].filter(t => !active.some(e => movement(e) === t));
   const excludedCount = entries.length - active.length;
-  function apply() {
-    if (!candidate) return;
-    onApply({ type: 'island', id: newId('refuge'), points: candidate.points, hasHatching: false,
-      laneWidth: 0, designVehicle: 'passenger', refuge: { clearance, radius, sourceKeys: active.map(e => e.key),
-        sources: active.map(e => e.path.name + ' · ' + e.result.vehicle.name) } });
-  }
+  const current = useMemo(() => original && reviewRefuge(original,doc,entries), [original,doc,entries]);
+  const proposal = useMemo(() => {
+    if (previous && original?.previousRefuge) return replaceRefuge(original, original.previousRefuge);
+    if (!candidate) return null;
+    const next = { points:candidate.points, refuge:refugeDesign(boundary,clearance,radius,entries,active,original?.refuge) };
+    if (original) return replaceRefuge(original, next);
+    return { ...next, type:'island', id:'', hasHatching:false, laneWidth:0, designVehicle:'passenger' } satisfies IslandElement;
+  }, [candidate,previous,original,boundary,clearance,radius,entries,active]);
+  const proposed = useMemo(() => proposal && reviewRefuge(proposal,doc,entries), [proposal,doc,entries]);
+  const comparison = useMemo(() => current && proposed && compareRefuges(current,proposed), [current,proposed]);
+  const warnings = proposed?.rows.filter(row => row.warning) ?? [];
+  const omitted = original?.refuge && !previous ? omittedSources(original.refuge, active) : [];
+  const unchanged = !!(original && proposal && sameDesign(original,proposal));
+  const canApply = !!proposal && !proposed?.invalid && !unchanged && (!omitted.length || acknowledged);
+  const apply = () => {
+    if (canApply && proposal) onApply(original ? proposal : { ...proposal, id:newId('refuge') });
+  };
   return <dialog ref={dialog} aria-labelledby="refuge-heading" onCancel={onClose} onKeyDown={e => e.stopPropagation()}
-    className="m-auto w-[860px] max-w-[96vw] rounded-lg bg-[#20242b] text-slate-100 border border-white/15 shadow-xl backdrop:bg-black/60">
-    <header className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2">
-      <h2 className="text-base font-bold" id="refuge-heading">依車輛軌跡設計庇護島</h2>
-      <button className={button} onClick={onSim}>軌跡模擬</button>
+    className="m-auto w-[900px] max-w-[96vw] max-h-[94dvh] open:flex flex-col overflow-hidden rounded-lg bg-[#20242b] text-slate-100 border border-white/15 shadow-xl backdrop:bg-black/60">
+    <header className="px-4 py-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-base font-bold mr-auto" id="refuge-heading">{original ? '重新設計庇護島' : '依車輛軌跡設計庇護島'}</h2>
+      {original?.previousRefuge && <button className={button} aria-pressed={previous}
+        onClick={() => setPrevious(!previous)}>{previous ? '返回重新計算' : '與前版比較'}</button>}
+      {!previous && <button className={button} onClick={onSim}>軌跡模擬</button>}
     </header>
-    <div className="grid md:grid-cols-2 gap-4 p-4">
-      <section className="space-y-3 min-w-0">
+    <div key={String(previous)} className="grid md:grid-cols-2 gap-4 p-4 overflow-auto min-h-0">
+      {previous && comparison ? <>
+        <section className="space-y-3 min-w-0"><RefugeOverlay comparison={comparison}/></section>
+        <section className="min-w-0 space-y-3">
+          <RefugeComparisonPanel data={comparison} name="前版" onExport={onExport}/>
+          <p className="break-all">前版建島軌跡　{comparison.proposed.island.refuge!.sources.join('、')}</p>
+        </section>
+      </> : <>
+      <section className="space-y-2 min-w-0">
+        {original && <p className="rounded bg-teal-400/10 p-2 text-teal-100">{boundary.length
+          ? '使用目前軌跡重新計算。選擇候選區，比較更新前後的島形和淨距。'
+          : '此島未儲存圈選範圍。請先在圖面圈選，更新後即可沿用。'}</p>}
         {initial.example && <div className="p-3 rounded border border-teal-300/20 bg-teal-400/10 text-teal-100 leading-relaxed">
           <strong>範例練習</strong>　試著點選三條軌跡包圍的中央區域，再增加淨距觀察輪廓。這三條教學路徑只示範幾何計算。
         </div>}
@@ -121,17 +153,28 @@ export function RefugeDesigner({ initial, onDraw, onSim, onApply, onClose }: {
             <span className={valid(e) ? 'text-sky-200' : 'text-red-300'}>{valid(e) ? movement(e) : '結果不可用'}</span>
           </label>)}
         </div>
-        <label className="flex items-center gap-2">掃掠外加淨距 (m)
-          <input type="number" step="any" min={0} max={20} className="bg-black/30 w-24 border border-white/20 p-2 rounded"
+        <div className="grid grid-cols-2 gap-3">
+        <label className="space-y-1">掃掠外加淨距 (m)
+          <input type="number" step="any" min={0} max={20} className="block bg-black/30 w-full border border-white/20 p-2 rounded"
             value={Number.isFinite(clearance) ? clearance : ''} onChange={e => setClearance(e.target.valueAsNumber)} /></label>
-        <label className="flex items-center gap-2">島頭圓角上限 (m)
-          <input type="number" step="any" min={0} max={20} className="bg-black/30 w-24 border border-white/20 p-2 rounded"
+        <label className="space-y-1">島頭圓角上限 (m)
+          <input type="number" step="any" min={0} max={20} className="block bg-black/30 w-full border border-white/20 p-2 rounded"
             value={Number.isFinite(radius) ? radius : ''} onChange={e => setRadius(e.target.valueAsNumber)} /></label>
-        <p className="text-slate-400">0 保留原形。圓角向內收，短邊自動縮小半徑。</p>
-        <p className="text-slate-300 leading-relaxed">先沿路口或行穿線附近圈出可能設島的範圍。系統會扣除所有勾選的車身、後視鏡、拖車掃掠與外加淨距。</p>
-        <button className={button} disabled={!!blocking} onClick={() => onDraw({ ...initial, clearance, radius, selected, boundary: [], example: false })}>
+        </div>
+        <p className="text-slate-400">圓角設為 0 保留原形。短邊自動縮小圓角。</p>
+        {!boundary.length && <p className="text-slate-300 leading-relaxed">沿路口或行穿線附近圈出可能設島的範圍。系統會扣除所有勾選的車身、後視鏡、拖車掃掠與外加淨距。</p>}
+        <button className={button} disabled={!!blocking} onClick={() => onDraw({ ...initial, clearance, radius, selected, example: false })}>
           {boundary.length ? '重新圈選範圍' : '在圖面圈選範圍'}</button>
         {(blocking || invalidBoundary || result?.error) && <p role="alert" className="text-red-200">{blocking || invalidBoundary || result?.error}</p>}
+        {!!omitted.length && <label id="omitted-sources" className="flex items-start gap-2 bg-red-950/50 text-red-200 p-3 rounded border border-red-300/25">
+          <input type="checkbox" checked={acknowledged} onChange={ev => setAcknowledged(ev.target.checked)} />
+          <span className="break-all">確認改用目前勾選的軌跡。未納入或無法核對的原組合　{omitted.join('、')}</span>
+        </label>}
+        {comparison && <RefugeComparisonPanel data={comparison} name="候選" onExport={onExport}/>}
+        {!original && warnings.length > 0 && <div id="refuge-warnings" className="text-red-200 rounded border border-red-300/25 p-2">
+          <strong>候選區與目前模擬有衝突或無法檢核</strong>
+          {warnings.map(r => <p key={r.entry.key} className="break-all">{r.name}　{r.label}</p>)}
+        </div>}
         <div className="text-amber-100 leading-relaxed bg-amber-900/20 border border-amber-300/20 rounded p-3 space-y-1">
           <p>只計入已勾選的完成路徑。未納入 {hidden} 條隱藏或無結果路徑、{excludedCount} 組未勾選模擬。</p>
           {!!missing.length && <p>依路徑起訖方向粗分，尚未涵蓋{missing.join('、')}。請逐一核對各進出口與適用車種。</p>}
@@ -140,11 +183,12 @@ export function RefugeDesigner({ initial, onDraw, onSim, onApply, onClose }: {
       </section>
       <section className="space-y-2 min-w-0">
         {result && !result.error ? <>
-          <CandidateMap boundary={boundary} result={result} selected={index} choose={choose}/>
-          <div className="flex flex-wrap gap-x-4"><span className="text-orange-300">■ 掃掠與淨距</span><span className="text-teal-300">■ 候選區</span><span>○ 可容納的圓</span></div>
+          <CandidateMap boundary={boundary} result={result} selected={index} choose={choose} current={current?.polygon}/>
+          <div className="flex flex-wrap gap-x-3"><span className="text-orange-300">■ 掃掠與淨距</span><span className="text-teal-300">■ 候選區</span>
+            {original && <span className="text-amber-200">┄ 現況輪廓</span>}<span>○ 可容納的圓</span></div>
           {result.holes > 0 && <p className="text-amber-200">{result.holes} 個區域內含掃掠孔洞，已排除。請縮小圈選範圍。</p>}
           {!result.candidates.length && <p role="status">沒有可建立的候選區。</p>}
-          <div className="max-h-32 overflow-y-auto space-y-1">
+          <div className="max-h-36 overflow-y-auto space-y-1">
             {result.candidates.map((c,i) => <button key={i} aria-pressed={index === i} onClick={() => choose(i)}
               className="w-full p-2 rounded text-left border border-white/10 hover:bg-white/5 aria-pressed:bg-teal-900">
               候選 {i+1}　{fmt(c.area)} m²　可容納圓直徑 {c.diameter} m {c.touchesBoundary ? '· 接觸圈選邊界' : '· 軌跡圍合'}
@@ -154,11 +198,24 @@ export function RefugeDesigner({ initial, onDraw, onSim, onApply, onClose }: {
         </> : <p className="rounded bg-black/20 min-h-24 grid place-items-center text-slate-300 p-4" role="status">
           {canCompute && !result ? '正在計算掃掠聯集與候選區…' : '完成圈選後，在此挑選要保留的輪廓。'}</p>}
       </section>
+      </>}
     </div>
-    <footer className="flex flex-wrap items-center justify-end gap-3 px-4 py-3 border-t border-white/10">
-      <span className="mr-auto text-slate-300">建立後將以實體障礙物重新檢核軌跡。</span>
+    <footer className="flex flex-wrap items-center justify-end gap-2 px-4 py-2 border-t border-white/10">
+      <div role="status" className="mr-auto w-full sm:w-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-300">
+        {proposed?.invalid ? <span className="text-red-200">輪廓無效，請檢查節點或重選。</span>
+          : omitted.length && !acknowledged ? <button className="text-red-200 underline py-1"
+            onClick={() => dialog.current?.querySelector('#omitted-sources')?.scrollIntoView({block:'center'})}>請核對 {omitted.length} 組原始軌跡</button>
+          : unchanged ? '此候選與現況相同。' : original
+          ? previous ? '換回後仍可切換。' : '更新後只保留最近一份前版。' : '建立後將以實體障礙物重新檢核軌跡。'}
+        {(comparison || warnings.length > 0) && <button className={'py-1 underline ' + (warnings.length ? 'text-red-200' : 'text-teal-200')}
+          onClick={() => dialog.current?.querySelector(comparison ? '#refuge-comparison' : '#refuge-warnings')?.scrollIntoView({block:'center'})}>
+          {warnings.length ? '查看 ' + warnings.length + ' 組異常' : '查看差異'}
+        </button>}
+      </div>
       <button className={button} onClick={onClose}>取消</button>
-      <button onClick={apply} disabled={!candidate} className="bg-teal-200 text-slate-950 font-semibold rounded py-2 px-4 disabled:opacity-40">建立庇護島</button>
+      <button onClick={apply} disabled={!canApply} className="bg-teal-200 text-slate-950 font-semibold rounded py-2 px-4 disabled:opacity-40">
+        {previous ? '換回前版' : original ? '更新庇護島' : '建立庇護島'}
+      </button>
     </footer>
   </dialog>;
 }
