@@ -27,7 +27,8 @@ import SimTour, { simTourSeen } from './simulation/ui/SimTour';
 import { SIM_TOOLS, SIM_SELECT_DEF } from './simulation/ui/SimToolPalette';
 import { renderToolIcon } from './components/Toolbar';
 import PropsPanel from './components/PropsPanel';
-import CadCanvas, { transformElement, getElementBoundingBox } from './components/CadCanvas';
+import { transformElement } from './transform';
+import CadCanvas, { getElementBoundingBox } from './components/CadCanvas';
 import { exportElementsToDXF } from './dxf';
 import { renderElementsToPng } from './exportPng';
 import { computeQuantities, layerKeyOf, MARKING_NAMES } from './markings';
@@ -413,12 +414,17 @@ export default function App() {
   };
 
   const [designing, setDesigning] = useState(false);
-  const applyIntersection = (plan: CadElement[]) => {
-    saveHistory(elements);
-    setElements(plan);
-    setSelectedElement(null);
-    setSelectedElementIds([]);
-    setActiveTool('select');
+  const applyIntersection = (plan: CadElement[], append: boolean) => {
+    if (append) {
+      addAndSelect(plan);
+    } else {
+      saveHistory(elements);
+      setElements(plan);
+      setSelectedElement(null);
+      setSelectedElementIds([]);
+      setActiveTool('select');
+    }
+    setSelectedAnchorIndices([]);
     setFitRequest(n => n + 1);
     setDesigning(false);
     showToast('已建立十字路口，可逐項編輯標線。', 'success');
@@ -1402,7 +1408,7 @@ export default function App() {
         {rightPanel}
       </div>
       <StatusBar coordRef={coordRef} scaleRef={scaleRef} toggles={statusToggles} right={<span className="whitespace-nowrap shrink-0 pr-1">單位 公尺</span>} />
-      {designing && <IntersectionDesigner count={elements.length} onClose={() => setDesigning(false)} onApply={applyIntersection} />}
+      {designing && <IntersectionDesigner elements={elements} onClose={() => setDesigning(false)} onApply={applyIntersection} />}
       {showHelp && <HelpDialog onClose={() => setShowHelp(false)} />}
       {sharedOverlaysEl}
     </div>

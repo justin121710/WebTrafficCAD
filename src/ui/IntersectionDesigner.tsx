@@ -1,24 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildCrossroadTemplate, defaultRoad, RoadOptions, validRoad } from '../templates';
 import { CadElement } from '../types';
-import { getElementPrimitives, primitivesBounds } from '../markings';
+import { besideDrawing, drawingShapes, placeDrawing } from '../placement';
+import { Primitive, primitivesBounds } from '../markings';
 import { renderPrimitives } from '../renderPrimitives';
 
-function Preview({ plan }: { plan: CadElement[] }) {
+const empty: Primitive[] = [];
+
+function Preview({ plan, existing }: { plan: CadElement[]; existing: Primitive[] }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const ctx = canvas.current!.getContext('2d')!;
-    const shapes = plan.flatMap(el => getElementPrimitives(el));
-    const { minX, maxX, minY, maxY } = primitivesBounds(shapes);
+    const shapes = drawingShapes(plan);
+    const { minX, maxX, minY, maxY } = primitivesBounds([...existing, ...shapes]);
     const zoom = 752 / Math.max(maxX - minX, maxY - minY);
     ctx.clearRect(0, 0, 800, 800);
-    renderPrimitives(ctx, shapes, {
-      zoom, w2s: (x, y) => ({
+    const view = {
+      pxScale: 1.8,
+      zoom, w2s: (x: number, y: number) => ({
         x: 400 + (x - (minX + maxX) / 2) * zoom,
         y: 400 - (y - (minY + maxY) / 2) * zoom,
       }),
-    });
-  }, [plan]);
+    };
+    renderPrimitives(ctx, existing, { ...view, overrideColor: '#788899' });
+    renderPrimitives(ctx, shapes, view);
+  }, [plan, existing]);
   return <canvas ref={canvas} width={800} height={800} className="w-full" aria-label="十字路口平面預覽" />;
 }
 
@@ -28,8 +34,8 @@ const fields = [
   ['armLength', '路段長 (m)', 32, 300, 'any'],
 ] as const;
 
-export function IntersectionDesigner({ count, onClose, onApply }: {
-  count: number; onClose: () => void; onApply: (plan: CadElement[]) => void;
+export function IntersectionDesigner({ elements, onClose, onApply }: {
+  elements: CadElement[]; onClose: () => void; onApply: (plan: CadElement[], append: boolean) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -43,9 +49,23 @@ export function IntersectionDesigner({ count, onClose, onApply }: {
   const [options, setOptions] = useState({ motoBox: true, arrows: true, title: true });
   const [confirm, setConfirm] = useState(false);
   const vertical = linked ? east : north;
-  const plan = useMemo(() => validRoad(east) && validRoad(vertical)
+  const count = elements.length;
+  const [append, setAppend] = useState(count > 0);
+  const [automatic, setAutomatic] = useState(true);
+  const [manual, setManual] = useState({ x: 0, y: 0 });
+  const [degrees, setDegrees] = useState(0);
+  const existing = useMemo(() => append ? drawingShapes(elements) : empty, [append, elements]);
+  const base = useMemo(() => validRoad(east) && validRoad(vertical)
     ? buildCrossroadTemplate({ ...east, northSouth: vertical, ...options }) : null,
     [east, vertical, options]);
+
+  const rotated = useMemo(() => base && Math.abs(degrees) <= 360
+    ? placeDrawing(base, { x: 0, y: 0 }, degrees) : null, [base, degrees]);
+  const autoCenter = useMemo(() => rotated && append
+    ? besideDrawing(existing, rotated) : { x: 0, y: 0 }, [existing, rotated, append]);
+  const center = automatic ? autoCenter : manual;
+  const plan = useMemo(() => rotated && Math.max(Math.abs(center.x), Math.abs(center.y)) <= 1e7
+    ? placeDrawing(rotated, center, 0) : null, [rotated, center]);
 
   function roadRow(label: string, road: RoadOptions, change: (r: RoadOptions) => void) {
     return <>
@@ -64,8 +84,8 @@ export function IntersectionDesigner({ count, onClose, onApply }: {
     <form onSubmit={e => {
       e.preventDefault();
       if (!plan) return;
-      if (count && !confirm) setConfirm(true);
-      else onApply(plan);
+      if (count && !append && !confirm) setConfirm(true);
+      else onApply(plan, append);
     }}>
       <h2 id="intersection-title" className="px-5 py-4 text-base font-semibold border-b border-white/10">設計十字路口</h2>
       <div className="grid sm:grid-cols-[1.15fr_1fr] gap-5 p-5 items-center">
@@ -89,21 +109,46 @@ export function IntersectionDesigner({ count, onClose, onApply }: {
                 <input type="checkbox" checked={options[key]} onChange={e => setOptions({ ...options, [key]: e.target.checked })} />{label}
               </label>)}
           </div>
-          <p className="text-slate-400">含停止線與 4 m 寬行人穿越道。建立後可個別調整標線。</p>
+          <div className="border-t border-white/10 pt-4 space-y-3">
+            {!!count && <div className="flex gap-5">
+              <label><input type="radio" name="operation" checked={append} onChange={() => setAppend(true)} /> 保留原圖並新增</label>
+              <label><input type="radio" name="operation" checked={!append} onChange={() => setAppend(false)} /> 取代原圖</label>
+            </div>}
+            <label className="flex gap-2">
+              <input type="checkbox" checked={automatic} onChange={e => {
+                if (!e.target.checked) setManual(autoCenter);
+                setAutomatic(e.target.checked);
+              }} />{append ? '自動排在原圖右側' : '以原點為中心'}
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {(['x', 'y'] as const).map(axis => <label key={axis}>中心 {axis.toUpperCase()} (m)
+                <input type="number" required step="any" min={-1e7} max={1e7} readOnly={automatic}
+                  className="mt-1 w-full rounded p-2 bg-[#11151a] border border-white/20 read-only:opacity-60 invalid:border-red-400"
+                  value={Number.isNaN(center[axis]) ? '' : center[axis]}
+                  onChange={e => setManual({ ...manual, [axis]: e.target.valueAsNumber })} />
+              </label>)}
+              <label>逆時針角度 (°)
+                <input type="number" required step="any" min={-360} max={360}
+                  className="mt-1 w-full rounded p-2 bg-[#11151a] border border-white/20 invalid:border-red-400"
+                  value={Number.isNaN(degrees) ? '' : degrees} onChange={e => setDegrees(e.target.valueAsNumber)} />
+              </label>
+            </div>
+          </div>
         </fieldset>
         <div className="bg-[#0f1115] rounded border border-white/10 max-w-[340px] w-full mx-auto">
           {plan ? <>
-            <Preview plan={plan} />
+            <Preview plan={plan} existing={existing} />
             <div aria-live="polite" className="text-center py-3 border-t border-white/10">
               東西向寬 {+(2 * east.lanes * east.laneWidth).toFixed(3)} m　南北向寬 {+(2 * vertical.lanes * vertical.laneWidth).toFixed(3)} m　{plan.length} 個物件
             </div>
-          </> : <p role="alert" className="aspect-square grid place-items-center text-red-300 p-6">請依欄位範圍填寫，車道數須為整數。</p>}
+          </> : <p role="alert" className="aspect-square grid place-items-center text-red-300 p-6">請檢查道路尺寸與車道數。中心座標限 ±10,000,000 m，角度限 ±360°。</p>}
         </div>
       </div>
       <footer className="flex flex-wrap gap-3 items-center justify-end border-t border-white/10 px-5 py-3">
-        {!!count && <p className="mr-auto text-amber-300">將取代畫布上 {count} 個物件，可用 Ctrl+Z 復原。</p>}
+        {append && <p className="mr-auto text-slate-300">灰色為原圖，保留全部 {count} 個物件。</p>}
+        {!!count && !append && <p className="mr-auto text-amber-300">將取代畫布上 {count} 個物件，可用 Ctrl+Z 復原。</p>}
         <button type="button" className="px-3 py-2 hover:bg-white/10 rounded" onClick={() => confirm ? setConfirm(false) : onClose()}>{confirm ? '返回調整' : '取消'}</button>
-        <button disabled={!plan} type="submit" className="px-4 py-2 rounded bg-slate-100 text-slate-900 font-semibold disabled:opacity-40 hover:bg-white">{confirm ? '確認取代' : count ? '下一步' : '建立路口'}</button>
+        <button disabled={!plan} type="submit" className="px-4 py-2 rounded bg-slate-100 text-slate-900 font-semibold disabled:opacity-40 hover:bg-white">{confirm ? '確認取代' : append ? '新增路口' : count ? '下一步' : '建立路口'}</button>
       </footer>
     </form>
   </dialog>;
