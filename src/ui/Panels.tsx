@@ -23,7 +23,7 @@ export function SectionTitle({ children }: { children: React.ReactNode }) {
 }
 
 /* ------------------------------------------------------------------ 圖層 */
-export function LayerPanel({ elements, hidden, onToggle, onShowAll, extra }: { elements: CadElement[]; hidden: string[]; onToggle: (k: string) => void; onShowAll: () => void; extra?: React.ReactNode }) {
+export function LayerPanel({ elements, hidden, onToggle, onSelect, onShowAll, extra }: { onSelect: (key: string) => void; elements: CadElement[]; hidden: string[]; onToggle: (k: string) => void; onShowAll: () => void; extra?: React.ReactNode }) {
   const counts = new Map<string, number>();
   elements.forEach(el => { const k = layerKeyOf(el); counts.set(k, (counts.get(k) || 0) + 1); });
   hidden.forEach(k => { if (!counts.has(k)) counts.set(k, 0); });
@@ -42,13 +42,18 @@ export function LayerPanel({ elements, hidden, onToggle, onShowAll, extra }: { e
         const def = LAYERS[k];
         const swatch = def ? PALETTES.screen[def.color] : '#888';
         return (
-          <label key={k} className="flex items-center gap-2.5 px-1.5 py-[5px] text-xs rounded cursor-pointer hover:bg-white/5" style={{ color: isHidden ? 'var(--ui-muted)' : 'var(--ui-text)' }}>
+          <div key={k} className="flex items-center gap-2.5 px-1.5 py-[5px] text-xs rounded cursor-pointer hover:bg-white/5" style={{ color: isHidden ? 'var(--ui-muted)' : 'var(--ui-text)' }}>
+            <label className="flex items-center flex-1 min-w-0 gap-2 cursor-pointer">
             <input id={`layer-toggle-${k}`} type="checkbox" checked={!isHidden} onChange={() => onToggle(k)} className="m-0 cursor-pointer" style={{ accentColor: 'var(--ui-accent)' }} />
             <span className="w-3 h-3 shrink-0" style={{ background: swatch, border: '1px solid var(--ui-border)', opacity: isHidden ? 0.3 : 1 }} />
             <span className="flex-1 truncate">{def?.desc || k}</span>
             <span className="font-mono text-[10px] truncate max-w-[45%]" style={{ color: 'var(--ui-muted)' }} title={def?.name}>{def?.name || k}</span>
-            <span className="font-mono text-[10px] w-5 text-right" style={{ color: 'var(--ui-muted)' }}>{counts.get(k)}</span>
-          </label>
+            </label>
+            <button id={`layer-select-${k}`} disabled={isHidden || !counts.get(k)}
+              title={`選取此圖層全部物件`} aria-label={`選取${def?.desc || k}圖層全部物件`}
+              className="font-mono text-[11px] min-w-7 px-1 rounded border border-white/15 hover:bg-white/15 disabled:opacity-40"
+              onClick={() => onSelect(k)}>{counts.get(k)}</button>
+          </div>
         );
       })}
       {extra}

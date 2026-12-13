@@ -28,6 +28,8 @@ import { SIM_TOOLS, SIM_SELECT_DEF } from './simulation/ui/SimToolPalette';
 import { renderToolIcon } from './components/Toolbar';
 import PropsPanel from './components/PropsPanel';
 import { transformSelection } from './transform';
+import { flipMarkings, updateSelection } from './selection';
+import { QuickSelect } from './ui/QuickSelect';
 import { TransformDialog } from './ui/TransformDialog';
 import CadCanvas, { getElementBoundingBox } from './components/CadCanvas';
 import { exportElementsToDXF } from './dxf';
@@ -42,7 +44,7 @@ import { LayerPanel, ExportLayerPicker, QuantityPanel, ArrowTypeBar, ConfirmDial
 import logoUrl from './assets/logo.svg';
 import { PaletteName } from './renderPrimitives';
 import { SheetSize, SheetOrientation, STANDARD_SCALES } from './sheet';
-import { Info, CheckCircle2, AlertTriangle, Move, RotateCcw, RotateCw, Image as ImageIcon, Upload, Trash2, Ruler, X, MousePointer2, Copy, ClipboardPaste, CopyPlus, Maximize, FileCode2, Table, Download, ChevronUp, ChevronDown } from 'lucide-react';
+import { Info, ListFilter, CheckCircle2, AlertTriangle, Move, RotateCcw, RotateCw, Image as ImageIcon, Upload, Trash2, Ruler, X, MousePointer2, Copy, ClipboardPaste, CopyPlus, Maximize, FileCode2, Table, Download, ChevronUp, ChevronDown } from 'lucide-react';
 
 /** 匯出設定（含圖框資料），存在瀏覽器以便下次沿用 */
 interface ExportOptions {
@@ -213,7 +215,8 @@ export default function App() {
         const idsToDel = selectedElementIds.length > 0 ? selectedElementIds : (selectedElement ? [selectedElement.id] : []);
         if (idsToDel.length > 0) {
           saveHistory(elements);
-          setElements(prev => prev.filter(el => !idsToDel.includes(el.id)));
+          const removed = new Set(idsToDel);
+          setElements(prev => prev.filter(el => !removed.has(el.id)));
           setSelectedElement(null);
           setSelectedElementIds([]);
         }
@@ -339,35 +342,10 @@ export default function App() {
   };
 
   const handlePropsUpdateElement = (updated: CadElement) => {
-    setElements(prev => {
-      const isUpdatingSelected = selectedElement && selectedElement.id === updated.id;
-      if (isUpdatingSelected && selectedElementIds.length > 1 && selectedElementIds.includes(updated.id)) {
-        const diff: Record<string, any> = {};
-        const excludeKeys = ['id', 'p1', 'p2', 'points', 'center', 'cpLeft', 'cpRight', 'pA1', 'pA2', 'pB1', 'pB2'];
-        
-        for (const key in updated) {
-          if (excludeKeys.includes(key)) continue;
-          const oldVal = (selectedElement as any)[key];
-          const newVal = (updated as any)[key];
-          if (JSON.stringify(oldVal) !== JSON.stringify(newVal)) {
-            diff[key] = newVal;
-          }
-        }
-        
-        if (Object.keys(diff).length > 0) {
-          return prev.map(el => {
-            if (selectedElementIds.includes(el.id) && el.type === updated.type) {
-              return {
-                ...el,
-                ...diff
-              };
-            }
-            return el;
-          });
-        }
-      }
-      return prev.map(el => el.id === updated.id ? updated : el);
-    });
+    const ids = new Set<string>(selectedElementIds);
+    setElements(prev => selectedElement?.id === updated.id && ids.has(updated.id)
+      ? updateSelection(prev, ids, selectedElement, updated)
+      : prev.map(el => el.id === updated.id ? updated : el));
 
     if (selectedElement && selectedElement.id === updated.id) {
       setSelectedElement(updated);
@@ -696,12 +674,17 @@ export default function App() {
     }
     return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
   }
-  const selectAllVisible = () => {
+  const [quickSelect, setQuickSelect] = useState(false);
+  const [fitSelection, setFitSelection] = useState<CadElement[]>([]);
+  const selectItems = (items: CadElement[], zoom = false) => {
     setActiveTool('select');
     setSelectedAnchorIndices([]);
-    setSelectedElement(visibleElements[0] ?? null);
-    setSelectedElementIds(visibleElements.length > 1 ? visibleElements.map(el => el.id) : []);
+    setSelectedElement(items[0] ?? null);
+    setSelectedElementIds(items.length > 1 ? items.map(el => el.id) : []);
+    if (zoom && items.length) setFitSelection([...items]);
+    setQuickSelect(false);
   };
+  const selectAllVisible = () => selectItems(visibleElements);
   const applyTransform = (result: CadElement[], copy: boolean) => {
     if (copy) addAndSelect(result);
     else {
@@ -747,8 +730,8 @@ export default function App() {
     } else if (action === 'delete') {
       if (!sel.length) return;
       saveHistory(elements);
-      const ids = sel.map(el => el.id);
-      setElements(prev => prev.filter(el => !ids.includes(el.id)));
+      const ids = new Set(sel.map(el => el.id));
+      setElements(prev => prev.filter(el => !ids.has(el.id)));
       setSelectedElement(null);
       setSelectedElementIds([]);
     }
@@ -927,6 +910,7 @@ export default function App() {
             canPaste={canPaste}
             canvasBackground="#1d2127"
             fitRequest={fitRequest}
+            fitSelection={fitSelection}
             onCursorMove={handleCursorMove}
             hideStatusBar
             snapToIntersection={snapToIntersection}
@@ -973,6 +957,7 @@ export default function App() {
                 designVehicle={designVehicle}
                 setDesignVehicle={setDesignVehicle}
                 onUpdateElement={handlePropsUpdateElement}
+                onFlip={type => applyTransform(flipMarkings(getSelectedElements(), type), false)}
                 onDeleteElement={handleDeleteElement}
                 onAddElement={(el) => { handleAddElement(el); setSelectedElement(el); }}
                 onGenerateIslandFromCurve={handleGenerateIslandFromCurve}
@@ -1125,6 +1110,7 @@ export default function App() {
   const editItems: MenuItem[] = [
     { label: '復原', shortcut: 'Ctrl+Z', onClick: isCad ? handleUndo : () => simStore.undo(), disabled: isCad ? historyStack.length === 0 : !sim.canUndo(), id: 'undo-btn' },
     { label: '重做', shortcut: 'Ctrl+Y', onClick: isCad ? handleRedo : () => simStore.redo(), disabled: isCad ? redoStack.length === 0 : !sim.canRedo(), id: 'redo-btn' },
+    { label: '快速選取…', onClick: () => setQuickSelect(true), disabled: !isCad || !visibleElements.length },
     { label: '全選可見物件', shortcut: 'Ctrl+A', onClick: selectAllVisible, disabled: !isCad || !visibleElements.length },
     { label: '複製', shortcut: 'Ctrl+C', onClick: () => handleContextAction('copy'), disabled: !isCad || !hasSelection, separator: true },
     { label: '貼上', shortcut: 'Ctrl+V', onClick: () => handleContextAction('paste'), disabled: !isCad || !canPaste },
@@ -1149,6 +1135,7 @@ export default function App() {
     {
       key: 'view', label: '檢視', items: [
         { label: '縮放全圖', onClick: zoomToFit },
+        { label: '縮放至選取範圍', disabled: !isCad || !hasSelection, onClick: () => setFitSelection(getSelectedElements()) },
         { label: showGrid ? '隱藏網格' : '顯示網格', onClick: () => setShowGrid(!showGrid) },
         { label: '功能區：繪圖', onClick: () => setRibbonTab('draw'), separator: true },
         { label: '功能區：檢視', onClick: () => setRibbonTab('view') },
@@ -1193,6 +1180,9 @@ export default function App() {
     <>
       <RibbonGroup title="選取">
         <RibbonBigButton id="tool-btn-select" icon={selectIcon} label="選取" active={activeTool === 'select'} onClick={() => setActiveTool('select')} title="選取與編輯（V）" />
+        <RibbonButton id="quick-select-btn" icon={<ListFilter />} label="快速選取" title="依類型或圖層代碼篩選物件" disabled={!visibleElements.length} onClick={() => setQuickSelect(true)} />
+        <RibbonButton icon={<Maximize />} label="縮放選取" title="縮放至選取範圍" disabled={!hasSelection} onClick={() => setFitSelection(getSelectedElements())} />
+        <RibbonButton icon={<Move />} label="精確變換" title="位移、旋轉或等距複製" disabled={!hasSelection} onClick={() => handleContextAction('transform')} />
       </RibbonGroup>
       {TOOL_CATEGORIES.map(cat => (
         <RibbonGroup key={cat.key} title={cat.title}>
@@ -1205,7 +1195,6 @@ export default function App() {
         <RibbonButton icon={<Copy />} label="複製" title="Ctrl+C" disabled={!hasSelection} onClick={() => handleContextAction('copy')} />
         <RibbonButton icon={<ClipboardPaste />} label="貼上" title="Ctrl+V" disabled={!canPaste} onClick={() => handleContextAction('paste')} />
         <RibbonButton icon={<CopyPlus />} label="快速複製" title="Ctrl+D" disabled={!hasSelection} onClick={() => handleContextAction('duplicate')} />
-        <RibbonButton icon={<Move />} label="精確變換" title="位移、旋轉或等距複製" disabled={!hasSelection} onClick={() => handleContextAction('transform')} />
         <RibbonButton icon={<RotateCcw />} label="旋轉 90°" disabled={!hasSelection} onClick={() => handleContextAction('rotate90')} />
         <RibbonButton icon={<RotateCw />} label="反轉 90°" disabled={!hasSelection} onClick={() => handleContextAction('rotate-90')} />
         <RibbonButton icon={<Trash2 />} label="刪除" title="Delete" disabled={!hasSelection} onClick={() => handleContextAction('delete')} />
@@ -1399,7 +1388,7 @@ export default function App() {
         {!layersCollapsed && (
           <div className="flex-1 min-h-0 overflow-y-auto p-1.5">
             {bottomTab === 'layers'
-              ? <LayerPanel elements={elements} hidden={hiddenLayers} onToggle={toggleLayer} onShowAll={() => setHiddenLayers([])} extra={simRefLayerRow} />
+              ? <LayerPanel elements={elements} hidden={hiddenLayers} onToggle={toggleLayer} onSelect={key => selectItems(visibleElements.filter(el => layerKeyOf(el) === key))} onShowAll={() => setHiddenLayers([])} extra={simRefLayerRow} />
               : <div className="p-1"><QuantityPanel elements={visibleElements} onExport={handleExportQuantities} /></div>}
           </div>
         )}
@@ -1445,6 +1434,8 @@ export default function App() {
         {rightPanel}
       </div>
       <StatusBar coordRef={coordRef} scaleRef={scaleRef} toggles={statusToggles} right={<span className="whitespace-nowrap shrink-0 pr-1">單位 公尺</span>} />
+      {quickSelect && <QuickSelect items={visibleElements} selected={getSelectedElements()}
+        onClose={() => setQuickSelect(false)} onApply={selectItems} />}
       {!!transformItems.length && <TransformDialog items={transformItems} center={selectionCenter(transformItems)}
         onClose={() => setTransformItems([])} onApply={applyTransform} />}
       {designing && <IntersectionDesigner presets={presets} onPresetsChange={setPresets} elements={elements} hiddenLayers={hiddenLayers}

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { MARKING_SPEC, MARKING_NAMES, LAYERS, layerKeyOf, getMotoBoxCorners, roadTextSpan } from '../markings';
+import { MARKING_SPEC, MARKING_NAMES, LAYERS, layerKeyOf, getMotoBoxCorners } from '../markings';
 import { CadDesignVehicle, cadVehicle, cadMinPathRadius } from '../simulation/vehicles';
 import { CadElement, ThreeCenterCurveElement, IslandElement, TextElement, Point2D } from '../types';
 import { calculateWidening, distance, sampleCubicBezier, getMaxSteeringAngleForPath, generateParkingZoneSlots, offsetSegment, getPathOffsetCurves } from '../geometry';
@@ -160,6 +160,7 @@ interface PropsPanelProps {
   designVehicle: 'passenger' | 'semi_trailer' | 'articulated';
   setDesignVehicle: (v: 'passenger' | 'semi_trailer' | 'articulated') => void;
   onUpdateElement: (el: CadElement) => void;
+  onFlip: (type: 'road_arrow' | 'road_text') => void;
   onDeleteElement: (id: string) => void;
   onGenerateIslandFromCurve: (curve: any) => void;
   /** 將車輛軌跡標線送到軌跡模擬做完整檢核 */
@@ -182,6 +183,7 @@ export default function PropsPanel({
   selectedElement,
   designVehicle,
   onUpdateElement,
+  onFlip,
   onDeleteElement,
   onGenerateIslandFromCurve,
   onSimulatePath,
@@ -580,11 +582,7 @@ export default function PropsPanel({
               <Note>順著字頭由上而下閱讀；插入點為最靠近駕駛人的一字。字寬＝字高 × 寬高比，連續英數字（如 50）合為一格。</Note>
             </Section>
             <Actions>
-              <Btn onClick={() => {
-                // 原地反向：最遠的一格變成插入點，標字位置不動
-                const s = roadTextSpan(e), a = e.angle || 0;
-                update({ angle: a + Math.PI, p: { x: e.p.x + Math.cos(a) * s, y: e.p.y + Math.sin(a) * s } });
-              }}>原地反向</Btn>
+              <Btn onClick={() => onFlip('road_text')}>原地反向</Btn>
               {del()}
             </Actions>
           </>
@@ -620,7 +618,7 @@ export default function PropsPanel({
               <Row label="位置"><Val>{e.p.x.toFixed(3)}, {e.p.y.toFixed(3)}</Val></Row>
             </Section>
             <Actions>
-              <Btn id="arrow-flip-btn" onClick={() => { const a = e.angle + Math.PI; update({ angle: Math.atan2(Math.sin(a), Math.cos(a)) }); }}>反向 180°</Btn>
+              <Btn id="arrow-flip-btn" onClick={() => onFlip('road_arrow')}>反向 180°</Btn>
               {del()}
             </Actions>
           </>

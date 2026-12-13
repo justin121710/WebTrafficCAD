@@ -840,6 +840,7 @@ interface CadCanvasProps {
   insets?: { top: number; right: number; bottom: number; left: number };
   /** 數值改變時將視圖縮放至全圖（載入專案／範本時由 App 觸發） */
   fitRequest?: number;
+  fitSelection?: CadElement[];
   /** 游標世界座標與縮放（px/m）變動時通知外層狀態列 */
   onCursorMove?: (x: number, y: number, zoom: number) => void;
   /** 由外層狀態列顯示座標時，隱藏畫布內建的座標列 */
@@ -909,6 +910,7 @@ export default function CadCanvas({
   canvasBackground = '#101216',
   insets = { top: 0, right: 0, bottom: 0, left: 0 },
   fitRequest,
+  fitSelection,
   onCursorMove,
   hideStatusBar = false,
   elements,
@@ -1220,8 +1222,8 @@ export default function CadCanvas({
   };
 
   // Zoom to Fit and Center implementation
-  const handleZoomToFit = () => {
-    if (elements.length === 0) {
+  const handleZoomToFit = (targets = elements) => {
+    if (targets.length === 0) {
       if (canvasRef.current) {
         setViewport({
           zoom: 12,
@@ -1233,7 +1235,7 @@ export default function CadCanvas({
     }
 
     // 以實際繪製的幾何計算範圍，所有標線類型（含標字、行穿線、停等區）一致
-    const { minX, minY, maxX, maxY } = primitivesBounds(elements.flatMap(el => getElementPrimitives(el)));
+    const { minX, minY, maxX, maxY } = primitivesBounds(targets.flatMap(el => getElementPrimitives(el)));
 
     if (minX === Infinity || minY === Infinity) return;
 
@@ -1266,6 +1268,10 @@ export default function CadCanvas({
     const t = setTimeout(() => handleZoomToFit(), 50);
     return () => clearTimeout(t);
   }, [fitRequest]);
+
+  useEffect(() => {
+    if (fitSelection?.length) handleZoomToFit(fitSelection);
+  }, [fitSelection]);
 
   // Handle Resize beautifully on expands / collapses using standard ResizeObserver!
   useEffect(() => {
@@ -3530,9 +3536,10 @@ export default function CadCanvas({
       ctx.stroke();
     }
 
+    const selectedIds = new Set(selectedElementIds);
     // RENDER MAIN GEOMETRIES
     elements.forEach((el) => {
-      const isSelected = appMode === 'cad' && (selectedElement?.id === el.id || selectedElementIds.includes(el.id));
+      const isSelected = appMode === 'cad' && (selectedElement?.id === el.id || selectedIds.has(el.id));
       
       if (
         el.type === 'reversible_lane' ||
@@ -3763,7 +3770,7 @@ export default function CadCanvas({
         ctx.restore();
       } else if (el.type === 'smart_path') {
         const sp = el as any;
-        const isSelected = appMode === 'cad' && (selectedElement?.id === el.id || selectedElementIds.includes(el.id));
+        const isSelected = appMode === 'cad' && (selectedElement?.id === el.id || selectedIds.has(el.id));
 
         // 1. Generate the vehicle swept path to show bottom ribbon color ALWAYS
         const tempPts: Point2D[] = [];
@@ -5464,7 +5471,7 @@ export default function CadCanvas({
         {/* Zoom to Fit Button */}
         <button
           id="btn-zoom-to-fit"
-          onClick={handleZoomToFit}
+          onClick={() => handleZoomToFit()}
           title="Zoom to Fit & Center (視窗導正 / 回歸全圖中心)"
           className="flex items-center justify-center w-10 h-10 rounded bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800/85 text-zinc-300 hover:text-white shadow-lg transition-all cursor-pointer"
         >
