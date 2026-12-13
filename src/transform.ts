@@ -1,4 +1,4 @@
-import type { Point2D } from './types';
+import type { CadElement, Point2D } from './types';
 
 export function transformElement(
   el: any,
@@ -7,11 +7,13 @@ export function transformElement(
   angleRad: number,
   center: Point2D
 ): any {
-  const cos = Math.cos(angleRad);
-  const sin = Math.sin(angleRad);
+  const quarter = angleRad / (Math.PI / 2);
+  const cos = Number.isInteger(quarter) ? Math.round(Math.cos(angleRad)) : Math.cos(angleRad);
+  const sin = Number.isInteger(quarter) ? Math.round(Math.sin(angleRad)) : Math.sin(angleRad);
 
   const tx = (pt: Point2D) => {
     if (!pt) return pt;
+    if (!angleRad) return { x: pt.x + dx, y: pt.y + dy };
     const rx = center.x + (pt.x - center.x) * cos - (pt.y - center.y) * sin;
     const ry = center.y + (pt.x - center.x) * sin + (pt.y - center.y) * cos;
     return { x: rx + dx, y: ry + dy };
@@ -19,6 +21,8 @@ export function transformElement(
 
   const copy = { ...el };
 
+  if (copy.pStart1) copy.pStart1 = tx(copy.pStart1);
+  if (copy.pStart2) copy.pStart2 = tx(copy.pStart2);
   if (copy.p1) copy.p1 = tx(copy.p1);
   if (copy.p2) copy.p2 = tx(copy.p2);
 
@@ -62,5 +66,48 @@ export function transformElement(
     copy.angle = (copy.angle || 0) + angleRad;
   }
 
+  if (angleRad && copy.type === 'island' && copy.hasHatching) {
+    const angle = (copy.hatchAngle ?? 45) + angleRad * 180 / Math.PI;
+    copy.hatchAngle = ((angle % 360 + 540) % 360) - 180;
+  }
   return copy;
+}
+
+export interface TransformStep {
+  dx: number;
+  dy: number;
+  degrees: number;
+  pivot: Point2D;
+  copies: number; // 0 表示移動原物件
+}
+
+/** 各份直接從原幾何計算，避免多次旋轉累積誤差。位移沿世界座標軸。 */
+export function transformSelection(items: CadElement[], step: TransformStep): CadElement[] {
+  const { dx, dy, degrees, pivot, copies } = step;
+  if (![dx, dy, degrees, pivot.x, pivot.y].every(Number.isFinite) ||
+      !Number.isInteger(copies) || copies < 0 || copies > 100) return [];
+  const result: CadElement[] = [];
+  for (let i = 1; i <= Math.max(1, copies); i++) {
+    const ids = new Map<string, string>();
+    if (copies) {
+      for (const el of items) ids.set(el.id, `${el.type}-${crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join("-")}`);
+    }
+    for (const el of items) {
+      const moved: CadElement = transformElement(el, dx * i, dy * i, degrees * i * Math.PI / 180, pivot);
+      if (copies) {
+        moved.id = ids.get(el.id)!;
+        if (moved.type === 'island' && moved.outerCurveId) moved.outerCurveId = ids.get(moved.outerCurveId);
+      }
+      result.push(moved);
+    }
+  }
+  return result;
+}
+
+/** 純旋轉陣列繞回原位時會產生完全重疊的副本。 */
+export function firstRepeatedCopy(degrees: number, copies: number): number | undefined {
+  for (let i = 1; i <= Math.min(100, copies); i++) {
+    const angle = degrees * i;
+    if (Math.abs(angle - 360 * Math.round(angle / 360)) < 1e-9) return i;
+  }
 }

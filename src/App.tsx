@@ -27,7 +27,8 @@ import SimTour, { simTourSeen } from './simulation/ui/SimTour';
 import { SIM_TOOLS, SIM_SELECT_DEF } from './simulation/ui/SimToolPalette';
 import { renderToolIcon } from './components/Toolbar';
 import PropsPanel from './components/PropsPanel';
-import { transformElement } from './transform';
+import { transformSelection } from './transform';
+import { TransformDialog } from './ui/TransformDialog';
 import CadCanvas, { getElementBoundingBox } from './components/CadCanvas';
 import { exportElementsToDXF } from './dxf';
 import { renderElementsToPng } from './exportPng';
@@ -41,7 +42,7 @@ import { LayerPanel, ExportLayerPicker, QuantityPanel, ArrowTypeBar, ConfirmDial
 import logoUrl from './assets/logo.svg';
 import { PaletteName } from './renderPrimitives';
 import { SheetSize, SheetOrientation, STANDARD_SCALES } from './sheet';
-import { Info, CheckCircle2, AlertTriangle, RotateCcw, RotateCw, Image as ImageIcon, Upload, Trash2, Ruler, X, MousePointer2, Copy, ClipboardPaste, CopyPlus, Maximize, FileCode2, Table, Download, ChevronUp, ChevronDown } from 'lucide-react';
+import { Info, CheckCircle2, AlertTriangle, Move, RotateCcw, RotateCw, Image as ImageIcon, Upload, Trash2, Ruler, X, MousePointer2, Copy, ClipboardPaste, CopyPlus, Maximize, FileCode2, Table, Download, ChevronUp, ChevronDown } from 'lucide-react';
 
 /** 匯出設定（含圖框資料），存在瀏覽器以便下次沿用 */
 interface ExportOptions {
@@ -680,10 +681,40 @@ export default function App() {
   const [canPaste, setCanPaste] = useState<boolean>(false);
   const getSelectedElements = (): CadElement[] => {
     const ids = selectedElementIds.length > 0 ? selectedElementIds : (selectedElement ? [selectedElement.id] : []);
-    return elements.filter(el => ids.includes(el.id));
+    const selected = new Set(ids);
+    return visibleElements.filter(el => selected.has(el.id));
   };
-  const cloneWithOffset = (els: CadElement[], d: number): CadElement[] =>
-    els.map(el => ({ ...transformElement(JSON.parse(JSON.stringify(el)), d, -d, 0, { x: 0, y: 0 }), id: `${el.type}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}` }));
+  const [transformItems, setTransformItems] = useState<CadElement[]>([]);
+  function selectionCenter(items: CadElement[]) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const item of items) {
+      const b = getElementBoundingBox(item);
+      minX = Math.min(minX, b.minX);
+      minY = Math.min(minY, b.minY);
+      maxX = Math.max(maxX, b.maxX);
+      maxY = Math.max(maxY, b.maxY);
+    }
+    return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+  }
+  const selectAllVisible = () => {
+    setActiveTool('select');
+    setSelectedAnchorIndices([]);
+    setSelectedElement(visibleElements[0] ?? null);
+    setSelectedElementIds(visibleElements.length > 1 ? visibleElements.map(el => el.id) : []);
+  };
+  const applyTransform = (result: CadElement[], copy: boolean) => {
+    if (copy) addAndSelect(result);
+    else {
+      const updates = new Map(result.map(el => [el.id, el]));
+      saveHistory(elements);
+      setElements(elements.map(el => updates.get(el.id) ?? el));
+      if (selectedElement) setSelectedElement(updates.get(selectedElement.id) ?? null);
+    }
+    setSelectedAnchorIndices([]);
+    setTransformItems([]);
+  };
+  const cloneWithOffset = (els: CadElement[], d: number) =>
+    transformSelection(els, { dx: d, dy: -d, degrees: 0, pivot: { x: 0, y: 0 }, copies: 1 });
   const addAndSelect = (added: CadElement[]) => {
     if (!added.length) return;
     saveHistory(elements);
@@ -692,7 +723,7 @@ export default function App() {
     setSelectedElementIds(added.length > 1 ? added.map(el => el.id) : []);
     setActiveTool('select');
   };
-  const handleContextAction = (action: 'copy' | 'paste' | 'duplicate' | 'rotate90' | 'rotate-90' | 'delete') => {
+  const handleContextAction = (action: 'copy' | 'paste' | 'duplicate' | 'transform' | 'rotate90' | 'rotate-90' | 'delete') => {
     const sel = getSelectedElements();
     if (action === 'copy') {
       if (!sel.length) return;
@@ -706,17 +737,13 @@ export default function App() {
       addAndSelect(cloneWithOffset(clipboardRef.current, 2 * pasteCountRef.current));
     } else if (action === 'duplicate') {
       addAndSelect(cloneWithOffset(sel, 2));
+    } else if (action === 'transform') {
+      setTransformItems(sel);
     } else if (action === 'rotate90' || action === 'rotate-90') {
       if (!sel.length) return;
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      sel.forEach(el => { const b = getElementBoundingBox(el); minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY); maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY); });
-      const c = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
-      const ang = action === 'rotate90' ? Math.PI / 2 : -Math.PI / 2;
-      const ids = sel.map(el => el.id);
-      saveHistory(elements);
-      const next = elements.map(el => (ids.includes(el.id) ? transformElement(el, 0, 0, ang, c) : el));
-      setElements(next);
-      if (selectedElement) setSelectedElement(next.find(el => el.id === selectedElement.id) || null);
+      applyTransform(transformSelection(sel, {
+        dx: 0, dy: 0, pivot: selectionCenter(sel), degrees: action === 'rotate90' ? 90 : -90, copies: 0,
+      }), false);
     } else if (action === 'delete') {
       if (!sel.length) return;
       saveHistory(elements);
@@ -732,7 +759,10 @@ export default function App() {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (!(e.ctrlKey || e.metaKey)) return;
       const k = e.key.toLowerCase();
-      if (k === 'c') handleContextAction('copy');
+      if (k === 'a' && !e.shiftKey && !e.altKey && !(e.target instanceof HTMLSelectElement)) {
+        e.preventDefault();
+        selectAllVisible();
+      } else if (k === 'c') handleContextAction('copy');
       else if (k === 'v') { e.preventDefault(); handleContextAction('paste'); }
       else if (k === 'd') { e.preventDefault(); handleContextAction('duplicate'); }
     };
@@ -1095,9 +1125,11 @@ export default function App() {
   const editItems: MenuItem[] = [
     { label: '復原', shortcut: 'Ctrl+Z', onClick: isCad ? handleUndo : () => simStore.undo(), disabled: isCad ? historyStack.length === 0 : !sim.canUndo(), id: 'undo-btn' },
     { label: '重做', shortcut: 'Ctrl+Y', onClick: isCad ? handleRedo : () => simStore.redo(), disabled: isCad ? redoStack.length === 0 : !sim.canRedo(), id: 'redo-btn' },
+    { label: '全選可見物件', shortcut: 'Ctrl+A', onClick: selectAllVisible, disabled: !isCad || !visibleElements.length },
     { label: '複製', shortcut: 'Ctrl+C', onClick: () => handleContextAction('copy'), disabled: !isCad || !hasSelection, separator: true },
     { label: '貼上', shortcut: 'Ctrl+V', onClick: () => handleContextAction('paste'), disabled: !isCad || !canPaste },
-    { label: '原地複製', shortcut: 'Ctrl+D', onClick: () => handleContextAction('duplicate'), disabled: !isCad || !hasSelection },
+    { label: '快速複製', shortcut: 'Ctrl+D', onClick: () => handleContextAction('duplicate'), disabled: !isCad || !hasSelection },
+    { label: '精確變換…', id: 'menu-transform-btn', onClick: () => handleContextAction('transform'), disabled: !isCad || !hasSelection },
     { label: '旋轉 90°', onClick: () => handleContextAction('rotate90'), disabled: !isCad || !hasSelection },
     { label: '刪除', shortcut: 'Del', onClick: () => handleContextAction('delete'), disabled: !isCad || !hasSelection, danger: true, separator: true },
   ];
@@ -1172,9 +1204,10 @@ export default function App() {
       <RibbonGroup title="修改">
         <RibbonButton icon={<Copy />} label="複製" title="Ctrl+C" disabled={!hasSelection} onClick={() => handleContextAction('copy')} />
         <RibbonButton icon={<ClipboardPaste />} label="貼上" title="Ctrl+V" disabled={!canPaste} onClick={() => handleContextAction('paste')} />
-        <RibbonButton icon={<CopyPlus />} label="原地複製" title="Ctrl+D" disabled={!hasSelection} onClick={() => handleContextAction('duplicate')} />
-        <RibbonButton icon={<RotateCw />} label="旋轉 90°" disabled={!hasSelection} onClick={() => handleContextAction('rotate90')} />
-        <RibbonButton icon={<RotateCcw />} label="反轉 90°" disabled={!hasSelection} onClick={() => handleContextAction('rotate-90')} />
+        <RibbonButton icon={<CopyPlus />} label="快速複製" title="Ctrl+D" disabled={!hasSelection} onClick={() => handleContextAction('duplicate')} />
+        <RibbonButton icon={<Move />} label="精確變換" title="位移、旋轉或等距複製" disabled={!hasSelection} onClick={() => handleContextAction('transform')} />
+        <RibbonButton icon={<RotateCcw />} label="旋轉 90°" disabled={!hasSelection} onClick={() => handleContextAction('rotate90')} />
+        <RibbonButton icon={<RotateCw />} label="反轉 90°" disabled={!hasSelection} onClick={() => handleContextAction('rotate-90')} />
         <RibbonButton icon={<Trash2 />} label="刪除" title="Delete" disabled={!hasSelection} onClick={() => handleContextAction('delete')} />
       </RibbonGroup>
     </>
@@ -1341,7 +1374,7 @@ export default function App() {
             點選圖面上的物件，即可在這裡修改尺寸、座標與規格。
             <ul className="mt-2 space-y-0.5">
               <li>框選可一次選取多個物件</li>
-              <li>Delete 刪除；Ctrl+C／V／D 複製、貼上、原地複製</li>
+              <li>Delete 刪除；Ctrl+C／V／D 複製、貼上、快速複製</li>
               <li>繪製時按 Shift 鎖定水平／垂直</li>
             </ul>
           </div>
@@ -1412,6 +1445,8 @@ export default function App() {
         {rightPanel}
       </div>
       <StatusBar coordRef={coordRef} scaleRef={scaleRef} toggles={statusToggles} right={<span className="whitespace-nowrap shrink-0 pr-1">單位 公尺</span>} />
+      {!!transformItems.length && <TransformDialog items={transformItems} center={selectionCenter(transformItems)}
+        onClose={() => setTransformItems([])} onApply={applyTransform} />}
       {designing && <IntersectionDesigner presets={presets} onPresetsChange={setPresets} elements={elements} hiddenLayers={hiddenLayers}
         onExport={csv => downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${projectFileBase()}_方案比較.csv`)}
         onClose={() => setDesigning(false)} onApply={applyIntersection} />}
@@ -1425,7 +1460,7 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
   const rows: [string, string][] = [
     ['V', '選取工具'], ['Enter／雙擊', '完成目前線段'], ['Esc', '第一次：完成或放棄目前繪製；第二次：回到選取'],
     ['Shift', '繪製時鎖定水平／垂直；旋轉時每 15°'], ['Space＋拖曳／中鍵', '平移畫面'], ['Ctrl+Z／Ctrl+Y', '復原／重做'],
-    ['Ctrl+C／V／D', '複製／貼上／原地複製'], ['Delete', '刪除選取物件'],
+    ['Ctrl+A', '全選可見物件'], ['Ctrl+C／V／D', '複製／貼上／快速複製'], ['Delete', '刪除選取物件'],
   ];
   const sim: [string, string][] = [
     ['P／I／N／B', '點選＋半徑／路口轉彎／鋼筆／筆刷'], ['Enter、雙擊、右鍵', '完成目前軌跡'], ['Backspace', '刪除上一點或選取的節點'],

@@ -49,7 +49,7 @@ import {
   solveThreeCenteredCurve
 } from '../geometry';
 import { arrowData } from '../arrowData';
-import { getElementPrimitives, suggestHeading, getMotoBoxCorners, MARKING_NAMES, PATH_LINE_TYPES, primitivesBounds, roadTextOutline } from '../markings';
+import { getElementPrimitives, suggestHeading, getMotoBoxCorners, getParkingSpaceCorners, MARKING_NAMES, PATH_LINE_TYPES, primitivesBounds, roadTextOutline } from '../markings';
 import { renderPrimitives } from '../renderPrimitives';
 import SimulationLayer from '../simulation/SimulationLayer';
 import { simStore } from '../simulation/store';
@@ -778,6 +778,9 @@ function getSelectedYieldLineSign(state: any, clickWorldPt: Point2D): number {
 
 export function getElementBoundingBox(el: any): { minX: number; maxX: number; minY: number; maxY: number } {
   const collect: Point2D[] = [];
+  if (el.type === 'text') collect.push(el.p);
+  if (el.type === 'angular_dimension') collect.push(el.pStart1, el.pStart2);
+  if (el.type === 'parking_space') collect.push(...getParkingSpaceCorners(el));
   if (el.p1) collect.push(el.p1);
   if (el.p2) collect.push(el.p2);
   if (el.pA1) collect.push(el.pA1);
@@ -829,7 +832,7 @@ export function getElementBoundingBox(el: any): { minX: number; maxX: number; mi
 
 interface CadCanvasProps {
   /** 右鍵選單動作 */
-  onContextAction?: (action: 'copy' | 'paste' | 'duplicate' | 'rotate90' | 'rotate-90' | 'delete') => void;
+  onContextAction?: (action: 'copy' | 'paste' | 'duplicate' | 'transform' | 'rotate90' | 'rotate-90' | 'delete') => void;
   canPaste?: boolean;
   /** 畫布底色（依介面風格） */
   canvasBackground?: string;
@@ -5592,11 +5595,12 @@ export default function CadCanvas({
       {contextMenu && onContextAction && (
         <>
           <div className="absolute inset-0 z-40" onPointerDown={() => setContextMenu(null)} onContextMenu={(e) => e.preventDefault()} />
-          <div id="canvas-context-menu" className="absolute z-50 w-44 py-1 rounded bg-zinc-900/95 border border-zinc-700 shadow-lg text-xs text-zinc-200" style={{ left: contextMenu.sx, top: contextMenu.sy }}>
+          <div id="canvas-context-menu" className="absolute z-50 w-44 py-1 rounded bg-zinc-900/95 border border-zinc-700 shadow-lg text-xs text-zinc-200" style={{ left: `max(0px, min(${contextMenu.sx}px, 100% - 11rem))`, top: `max(0px, min(${contextMenu.sy}px, 100% - 220px))` }}>
             {([
               ['copy', '複製', 'Ctrl+C', !!(selectedElement || selectedElementIds.length)],
               ['paste', '貼上', 'Ctrl+V', canPaste],
-              ['duplicate', '原地複製', 'Ctrl+D', !!(selectedElement || selectedElementIds.length)],
+              ['duplicate', '快速複製', 'Ctrl+D', !!(selectedElement || selectedElementIds.length)],
+              ['transform', '精確變換…', '', !!(selectedElement || selectedElementIds.length)],
               ['rotate90', '逆時針旋轉 90°', '', !!(selectedElement || selectedElementIds.length)],
               ['rotate-90', '順時針旋轉 90°', '', !!(selectedElement || selectedElementIds.length)],
               ['delete', '刪除', 'Delete', !!(selectedElement || selectedElementIds.length)],
