@@ -44,10 +44,10 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Install Chromium for release checks
-        run: npx playwright install --with-deps chromium
+      - name: Install Chromium, Firefox and WebKit
+        run: npx playwright install --with-deps chromium firefox webkit
 
-      - name: Verify production build and offline app in Chromium
+      - name: Verify production build and offline app in all three browser engines
         run: npx playwright test
 
       - name: Upload artifact
