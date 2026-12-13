@@ -122,3 +122,71 @@ button.sim-color-picker-btn {
 input.sim-num::-webkit-outer-spin-button,
 input.sim-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 input.sim-num { -moz-appearance: textfield; appearance: textfield; }
+
+.compact-tool-label { display: none; }
+#mobile-panel #right-property-panel { width: 100%; height: 0; flex: 1; }
+#mobile-panel #right-property-panel button { min-height: 26px; }
+
+@media (max-width: 899px) {
+  #ribbon-tabs { height: 36px; padding-inline: 4px; }
+  #ribbon-tabs button { min-height: 32px; padding-inline: 10px; }
+  #ribbon { --ribbon-row: 33px; }
+  #ribbon .ribbon-tool { height: 32px; padding-inline: 6px; width: auto; justify-content: flex-start; }
+  #ribbon .compact-tool-label { display: inline; }
+  #status-bar { height: 34px; }
+  #status-bar button { height: 28px; }
+  #right-property-panel { max-width: 100vw; }
+}
+@media (max-width: 639px) {
+  #menu-bar { height: 36px; padding-inline: 4px; }
+  #menu-bar > div > button[id^="menu-"] { height: 32px; padding-inline: 6px; }
+  #menu-bar [id^="menu-"] button { min-height: 32px; }
+  #menu-bar img { margin-right: 2px; }
+  #status-bar > span:first-child { min-width: 115px; margin-right: 0; }
+}
+@media (max-width: 359px) {
+  #menu-bar img { display: none; }
+  #ribbon-tabs button { padding-inline: 7px; }
+}
+
+#canvas-controls button {
+  touch-action: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--ui-border);
+  border-radius: 4px;
+  background: #181b20ee;
+  color: var(--ui-text);
+  cursor: pointer;
+}
+#canvas-controls button:hover { background: var(--ui-surface2); }
+#canvas-controls button[aria-pressed="true"] { background: var(--ui-accent); color: var(--ui-accent-text); }
+#canvas-controls button.touch-control { display: none; }
+@media (max-width: 899px), (pointer: coarse) {
+  #canvas-controls button.touch-control { display: grid; }
+}
+@media (max-height: 500px) {
+  #canvas-controls { flex-direction: row; }
+  #canvas-navigation span { top: auto; bottom: 8px; }
+}
+
+#app-toast { pointer-events: none; }
+#app-toast button { pointer-events: auto; }
+@media (max-width: 899px), (pointer: coarse) {
+  #app-toast { width: max-content; max-width: calc(100vw - 24px); bottom: 42px; z-index: 60; }
+  #tool-instruction { max-width: min(24rem, calc(100% - 84px)); }
+  #tool-instruction p { font-size: 11px; color: #b3b9c4; }
+  #smartpath-floating-draw-bar { white-space: nowrap; }
+  #smartpath-floating-draw-bar button { min-height: 36px; }
+  #arrow-type-bar { top: auto !important; bottom: 52px; white-space: nowrap; }
+  #arrow-type-bar button { min-height: 34px; }
+  #arrow-type-bar span { display: none; }
+  #webtrafficcad-app-root:has(#canvas-navigation) #arrow-type-bar { display: none; }
+}
+@media (max-height: 500px) {
+  #mobile-panel #right-property-panel > div.min-h-\[180px\] { min-height: 100px; }
+  #tool-instruction { max-width: min(24rem, calc(100% - 216px)); }
+  #smartpath-floating-draw-bar { bottom: 8px !important; }
+}

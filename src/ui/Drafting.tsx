@@ -35,22 +35,22 @@ export function MenuBar({ logoSrc, menus, right }: { logoSrc: string; menus: Men
     return () => { window.removeEventListener('pointerdown', onDown, true); window.removeEventListener('keydown', onKey); };
   }, [open]);
   return (
-    <div ref={rootRef} className="flex items-center gap-0.5 h-[30px] px-2 shrink-0 select-none z-40" style={{ background: 'var(--ui-menubar)', borderBottom: '1px solid var(--ui-border)' }}>
+    <div ref={rootRef} id="menu-bar" className="flex items-center gap-0.5 h-[30px] px-2 shrink-0 select-none z-40" style={{ background: 'var(--ui-menubar)', borderBottom: '1px solid var(--ui-border)' }}>
       <img src={logoSrc} alt="" className="w-[18px] h-[18px] mr-1.5" />
-      <span className="text-xs font-bold mr-3 whitespace-nowrap" style={{ color: 'var(--ui-strong)' }}>WebTrafficCAD</span>
+      <span className="hidden sm:inline text-xs font-bold mr-3 whitespace-nowrap" style={{ color: 'var(--ui-strong)' }}>WebTrafficCAD</span>
       {menus.map(m => (
         <div key={m.key} className="relative">
           <button
             id={`menu-${m.key}-btn`}
             onClick={() => setOpen(open === m.key ? null : m.key)}
-            onMouseEnter={() => { if (open && open !== m.key) setOpen(m.key); }}
-            className="h-[24px] px-2.5 text-xs rounded cursor-pointer"
+            onPointerEnter={e => { if (e.pointerType === 'mouse' && open && open !== m.key) setOpen(m.key); }}
+            className="whitespace-nowrap h-[24px] px-2 sm:px-2.5 text-xs rounded cursor-pointer"
             style={{ color: 'var(--ui-text)', background: open === m.key ? 'var(--ui-surface2)' : 'transparent' }}
           >
             {m.label}
           </button>
           {open === m.key && (
-            <div id={`menu-${m.key}`} className="absolute left-0 top-full mt-1 min-w-[220px] p-1 rounded shadow-lg z-50" style={{ background: 'var(--ui-surface)', border: '1px solid var(--ui-border)' }}>
+            <div id={`menu-${m.key}`} className="fixed left-2 top-[35px] sm:absolute sm:left-0 sm:top-full max-h-[calc(100dvh-44px)] overflow-y-auto mt-1 min-w-[220px] p-1 rounded shadow-lg z-50" style={{ background: 'var(--ui-surface)', border: '1px solid var(--ui-border)' }}>
               {m.items.map((it, i) => (
                 <React.Fragment key={i}>
                   {it.separator && <div className="my-1" style={{ borderTop: '1px solid var(--ui-border)' }} />}
@@ -77,9 +77,9 @@ export function MenuBar({ logoSrc, menus, right }: { logoSrc: string; menus: Men
 }
 
 /* ------------------------------------------------------------------ 功能區 */
-export function RibbonTabs({ tabs, value, onChange }: { tabs: [string, string][]; value: string; onChange: (k: string) => void }) {
+export function RibbonTabs({ tabs, value, onChange, children }: { children?: React.ReactNode; tabs: [string, string][]; value: string; onChange: (k: string) => void }) {
   return (
-    <div className="flex items-end h-[26px] px-2 shrink-0" style={{ background: 'var(--ui-bg)', borderBottom: '1px solid var(--ui-border)' }}>
+    <div id="ribbon-tabs" className="flex items-end h-[26px] px-2 shrink-0" style={{ background: 'var(--ui-bg)', borderBottom: '1px solid var(--ui-border)' }}>
       {tabs.map(([k, label]) => {
         const active = k === value;
         return (
@@ -96,6 +96,7 @@ export function RibbonTabs({ tabs, value, onChange }: { tabs: [string, string][]
           </button>
         );
       })}
+      {children}
     </div>
   );
 }
@@ -103,7 +104,7 @@ export function RibbonTabs({ tabs, value, onChange }: { tabs: [string, string][]
 /** 功能區寬度不足時改為只顯示圖示（滑鼠停留顯示名稱） */
 const RibbonCompact = createContext(false);
 
-export function Ribbon({ children, compactBelow = 1360 }: { children: React.ReactNode; compactBelow?: number }) {
+export function Ribbon({ children, compactBelow = 1360 }: { children: React.ReactNode; compactBelow?: number; key?: React.Key }) {
   const ref = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
   useEffect(() => {
@@ -125,7 +126,7 @@ export function Ribbon({ children, compactBelow = 1360 }: { children: React.Reac
 export function RibbonGroup({ title, children, rows = 3 }: { title: string; children: React.ReactNode; rows?: number; key?: React.Key }) {
   return (
     <div className="flex flex-col shrink-0 px-1.5" style={{ borderRight: '1px solid var(--ui-border)' }}>
-      <div className="grid grid-flow-col gap-x-0.5 gap-y-px flex-1" style={{ gridTemplateRows: `repeat(${rows}, 24px)` }}>
+      <div className="grid grid-flow-col gap-x-0.5 gap-y-px flex-1" style={{ gridTemplateRows: `repeat(${rows}, var(--ribbon-row, 24px))` }}>
         {children}
       </div>
       <span className="text-[10.5px] text-center py-[3px] whitespace-nowrap" style={{ color: 'var(--ui-muted)' }}>{title}</span>
@@ -158,11 +159,11 @@ export function RibbonButton({ icon, label, active, onClick, title, disabled, id
       title={compact ? (title ? `${label}：${title}` : label) : title}
       aria-label={label}
       disabled={disabled}
-      className={`flex items-center gap-1.5 h-[24px] ${compact ? 'w-[26px] justify-center' : 'pl-1 pr-2'} text-xs whitespace-nowrap rounded cursor-pointer enabled:hover:bg-white/5 disabled:opacity-35 disabled:cursor-default [&_svg]:w-4 [&_svg]:h-4`}
+      className={`ribbon-tool flex items-center gap-1.5 h-[24px] ${compact ? 'w-[26px] justify-center' : 'pl-1 pr-2'} text-xs whitespace-nowrap rounded cursor-pointer enabled:hover:bg-white/5 disabled:opacity-35 disabled:cursor-default [&_svg]:w-4 [&_svg]:h-4`}
       style={active ? { background: 'var(--ui-accent-soft)', outline: '1px solid var(--ui-accent)', outlineOffset: -1, color: 'var(--ui-strong)' } : { color: 'var(--ui-text)' }}
     >
       {icon && <span className="w-4 h-4 flex items-center justify-center shrink-0">{icon}</span>}
-      {!compact && <span>{label}</span>}
+      <span className={compact ? 'compact-tool-label' : undefined}>{label}</span>
     </button>
   );
 }

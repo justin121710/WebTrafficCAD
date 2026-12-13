@@ -55,7 +55,9 @@ import SimulationLayer from '../simulation/SimulationLayer';
 import { simStore } from '../simulation/store';
 import { cadMinPathRadius } from '../simulation/vehicles';
 import { SimInteraction, SimPointer } from '../simulation/interaction';
-import { Search, Ruler } from 'lucide-react';
+import { CanvasNavigation } from '../ui/CanvasNavigation';
+import { adjustView, fitZoom } from '../viewport';
+import { Maximize, Hand, Plus, Minus, Ruler } from 'lucide-react';
 
 function getParkingSpaceCenter(pk: { p1: Point2D; angle?: number; length?: number; width?: number; p2?: Point2D }): Point2D {
   const L = pk.length || 5.0;
@@ -1242,18 +1244,8 @@ export default function CadCanvas({
     const cx = (minX + maxX) / 2;
     const cy = (minY + maxY) / 2;
 
-    const widthWorld = Math.max(1.0, maxX - minX);
-    const heightWorld = Math.max(1.0, maxY - minY);
-
     if (canvasRef.current) {
-      const paddingRatio = 0.8; // 10% padding on each side
-      const zoomX = (canvasRef.current.width * paddingRatio) / widthWorld;
-      const zoomY = (canvasRef.current.height * paddingRatio) / heightWorld;
-      let targetZoom = Math.min(zoomX, zoomY);
-
-      // Clamp zoom levels (1.5 to 220)
-      targetZoom = Math.max(1.5, Math.min(220, targetZoom));
-
+      const targetZoom = fitZoom(canvasRef.current.width, canvasRef.current.height, maxX - minX, maxY - minY);
       setViewport({
         zoom: targetZoom,
         panX: -cx * targetZoom,
@@ -3368,34 +3360,23 @@ export default function CadCanvas({
     }
   };
 
-  // Zoom standard wheel events
+  const [navigating, setNavigating] = useState(false);
+  useEffect(() => { setNavigating(false); }, [activeTool, appMode, simStore.ui.tool]);
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 899px), (pointer: coarse)');
+    const sync = () => { if (!media.matches) setNavigating(false); };
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+
+  const zoomView = (scale: number, point = { x: 0, y: 0 }) =>
+    setViewport(prev => adjustView(prev, point, point, scale));
   const handleWheel = (e: React.WheelEvent) => {
     if (!canvasRef.current) return;
     const rect = canvasRef.current.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-
-    const zoomStep = 1.05;
-    const prevZoom = viewport.zoom;
-    let nextZoom = e.deltaY < 0 ? prevZoom * zoomStep : prevZoom / zoomStep;
-    
-    nextZoom = Math.max(1.5, Math.min(220, nextZoom));
-
-    setViewport(prev => {
-      const centerX = canvasRef.current!.width / 2;
-      const centerY = canvasRef.current!.height / 2;
-      
-      const wx = (sx - centerX - prev.panX) / prev.zoom;
-      const wy = (centerY - sy + prev.panY) / prev.zoom;
-
-      const newPanX = sx - centerX - wx * nextZoom;
-      const newPanY = sy - centerY + wy * nextZoom;
-      
-      return {
-        zoom: nextZoom,
-        panX: newPanX,
-        panY: newPanY
-      };
+    zoomView(e.deltaY < 0 ? 1.05 : 1 / 1.05, {
+      x: e.clientX - rect.left - rect.width / 2,
+      y: e.clientY - rect.top - rect.height / 2,
     });
   };
 
@@ -3468,7 +3449,7 @@ export default function CadCanvas({
       ctx.lineWidth = 1;
       
       // Minor Grid (dotted slate)
-      if (minorGridInterval > 0) {
+      if (minorGridInterval * zoom >= 4) {
         const startX = Math.floor(minXWorld / minorGridInterval) * minorGridInterval;
         const endX = Math.ceil(maxXWorld / minorGridInterval) * minorGridInterval;
         const startY = Math.floor(minYWorld / minorGridInterval) * minorGridInterval;
@@ -3496,29 +3477,31 @@ export default function CadCanvas({
 
       // Major Grid & Axes
       if (majorGridInterval > 0) {
+        // 隱藏過密的次網格，主網格只畫間隔為 10 的冪次倍數的線，保留原始鎖點。
+        const gridStep = majorGridInterval * 10 ** Math.max(0, Math.ceil(Math.log10(4 / (zoom * majorGridInterval))));
         ctx.strokeStyle = '#292d38';
         ctx.setLineDash([]);
-        for (let x = Math.floor(minXWorld / majorGridInterval) * majorGridInterval; x <= maxXWorld; x += majorGridInterval) {
+        for (let x = Math.floor(minXWorld / gridStep) * gridStep; x <= maxXWorld; x += gridStep) {
           const screenPt = worldToScreen(x, 0);
           ctx.beginPath();
           ctx.moveTo(screenPt.x, 0);
           ctx.lineTo(screenPt.x, canvas.height);
           ctx.stroke();
 
-          if (zoom > 4) {
+          if (zoom * gridStep > 40) {
             ctx.fillStyle = '#525a6c';
             ctx.font = '8px monospace';
             ctx.fillText(`${x}m`, screenPt.x + 3, canvas.height - 8);
           }
         }
-        for (let y = Math.floor(minYWorld / majorGridInterval) * majorGridInterval; y <= maxYWorld; y += majorGridInterval) {
+        for (let y = Math.floor(minYWorld / gridStep) * gridStep; y <= maxYWorld; y += gridStep) {
           const screenPt = worldToScreen(0, y);
           ctx.beginPath();
           ctx.moveTo(0, screenPt.y);
           ctx.lineTo(canvas.width, screenPt.y);
           ctx.stroke();
 
-          if (zoom > 4) {
+          if (zoom * gridStep > 40) {
             ctx.fillStyle = '#525a6c';
             ctx.font = '8px monospace';
             ctx.fillText(`${y}m`, 8, screenPt.y - 3);
@@ -5466,21 +5449,23 @@ export default function CadCanvas({
         </div>
       )}
 
-      {/* Floating Canvas Controls */}
-      <div style={{ top: 16 + insets.top, right: 16 + insets.right }} className="absolute top-4 right-4 flex flex-col items-end gap-2 z-10 select-none">
-        {/* Zoom to Fit Button */}
-        <button
-          id="btn-zoom-to-fit"
-          onClick={() => handleZoomToFit()}
-          title="Zoom to Fit & Center (視窗導正 / 回歸全圖中心)"
-          className="flex items-center justify-center w-10 h-10 rounded bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800/85 text-zinc-300 hover:text-white shadow-lg transition-all cursor-pointer"
-        >
-          <Search className="w-5 h-5 text-zinc-300" />
+      {navigating && <div onWheel={handleWheel}><CanvasNavigation setViewport={setViewport} /></div>}
+      <div id="canvas-controls" style={{ top: 12 + insets.top, right: 12 + insets.right }}
+        className="absolute flex flex-col gap-1.5 z-[34] select-none">
+        <button id="btn-zoom-to-fit" onClick={() => handleZoomToFit()} title="縮放全圖" aria-label="畫布縮放全圖">
+          <Maximize size={18} />
         </button>
+        <button className="touch-control" id="toggle-navigation" aria-pressed={navigating}
+          aria-label={navigating ? '返回編輯' : '平移與縮放'} title={navigating ? '返回編輯' : '平移與縮放'}
+          onClick={() => setNavigating(v => !v)}>
+          <Hand size={18} />
+        </button>
+        <button className="touch-control" aria-label="放大畫布" onClick={() => zoomView(1.4)}><Plus size={18} /></button>
+        <button className="touch-control" aria-label="縮小畫布" onClick={() => zoomView(1 / 1.4)}><Minus size={18} /></button>
       </div>
 
       {/* Floating SmartPath Draw Actions Box */}
-      {isLineOrPathTool(activeTool) && spPoints.length >= 1 && (
+      {!navigating && isLineOrPathTool(activeTool) && spPoints.length >= 1 && (
         <div id="smartpath-floating-draw-bar" style={{ bottom: 64 + insets.bottom }} className={`absolute bottom-16 left-1/2 transform -translate-x-1/2 z-25 flex gap-2 p-2 rounded shadow-lg ${
           'bg-zinc-900/95 border border-zinc-800/80'
         }`}>
@@ -5513,7 +5498,7 @@ export default function CadCanvas({
       )}
 
       {/* Floating Instructions Banner */}
-      {((appMode === 'cad' && activeTool !== 'select') || (appMode === 'simulation' && !!simInput.hint())) && (() => {
+      {!navigating && ((appMode === 'cad' && activeTool !== 'select') || (appMode === 'simulation' && !!simInput.hint())) && (() => {
         const getToolInstruction = (tool: string, spCount: number, draftCount: number) => {
           if (appMode === 'simulation') return simInput.hint()!;
           const pen = `已放置 ${spCount} 個節點。點擊新增節點、按住拖曳可彎曲；Shift 鎖定水平/垂直。Enter、雙擊或 Esc 完成。`;
@@ -5569,7 +5554,7 @@ export default function CadCanvas({
 
         const instr = getToolInstruction(activeTool, spPoints.length, draftPoints.length);
         return (
-          <div style={{ top: 16 + insets.top, left: 16 + insets.left }} className="absolute top-4 left-4 pointer-events-none px-3 py-2 rounded max-w-sm flex flex-col gap-0.5 z-10 bg-zinc-900/90 border border-zinc-800">
+          <div id="tool-instruction" style={{ top: 16 + insets.top, left: 16 + insets.left }} className="absolute top-4 left-4 pointer-events-none px-3 py-2 rounded max-w-sm flex flex-col gap-0.5 z-10 bg-zinc-900/90 border border-zinc-800">
             <h4 className="text-xs font-bold text-zinc-300">
               {instr.name}
             </h4>

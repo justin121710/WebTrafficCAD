@@ -44,7 +44,7 @@ import { LayerPanel, ExportLayerPicker, QuantityPanel, ArrowTypeBar, ConfirmDial
 import logoUrl from './assets/logo.svg';
 import { PaletteName } from './renderPrimitives';
 import { SheetSize, SheetOrientation, STANDARD_SCALES } from './sheet';
-import { Info, ListFilter, CheckCircle2, AlertTriangle, Move, RotateCcw, RotateCw, Image as ImageIcon, Upload, Trash2, Ruler, X, MousePointer2, Copy, ClipboardPaste, CopyPlus, Maximize, FileCode2, Table, Download, ChevronUp, ChevronDown } from 'lucide-react';
+import { Info, ListFilter, PanelRight, CheckCircle2, AlertTriangle, Move, RotateCcw, RotateCw, Image as ImageIcon, Upload, Trash2, Ruler, X, MousePointer2, Copy, ClipboardPaste, CopyPlus, Maximize, FileCode2, Table, Download, ChevronUp, ChevronDown } from 'lucide-react';
 
 /** 匯出設定（含圖框資料），存在瀏覽器以便下次沿用 */
 interface ExportOptions {
@@ -158,6 +158,29 @@ export default function App() {
   const setExportOpt = <K extends keyof ExportOptions>(key: K, value: ExportOptions[K]) => setExportOptions(prev => ({ ...prev, [key]: value }));
   const [fitRequest, setFitRequest] = useState<number>(0);
   const [ribbonTab, setRibbonTab] = useState<'draw' | 'view' | 'output'>('draw');
+  const [drawer, setDrawer] = useState(false);
+  const [panelHidden, setPanelHidden] = useState(false);
+  const [ribbonHidden, setRibbonHidden] = useState(() => window.innerHeight < 480);
+  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 899px)').matches);
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 899px)');
+    const onChange = () => { setNarrow(media.matches); setDrawer(false); };
+    const short = window.matchMedia('(max-height: 479px)');
+    const onHeight = () => setRibbonHidden(short.matches);
+    media.addEventListener('change', onChange);
+    short.addEventListener('change', onHeight);
+    return () => {
+      media.removeEventListener('change', onChange);
+      short.removeEventListener('change', onHeight);
+    };
+  }, []);
+  const panelOpen = narrow ? drawer : !panelHidden;
+  const togglePanel = () => narrow ? setDrawer(v => !v) : setPanelHidden(v => !v);
+  const switchTab = (tab: 'draw' | 'view' | 'output') => {
+    setRibbonTab(tab);
+    setRibbonHidden(false);
+    setDrawer(false);
+  };
   const [bottomTab, setBottomTab] = useState<'layers' | 'qty'>('layers');
   const [showHelp, setShowHelp] = useState<boolean>(false);
   const [layersCollapsed, setLayersCollapsed] = useState<boolean>(false);
@@ -1153,18 +1176,18 @@ export default function App() {
         { label: '縮放全圖', onClick: zoomToFit },
         { label: '縮放至選取範圍', disabled: !isCad || !hasSelection, onClick: () => setFitSelection(getSelectedElements()) },
         { label: showGrid ? '隱藏網格' : '顯示網格', onClick: () => setShowGrid(!showGrid) },
-        { label: '功能區：繪圖', onClick: () => setRibbonTab('draw'), separator: true },
-        { label: '功能區：檢視', onClick: () => setRibbonTab('view') },
-        { label: '功能區：輸出', onClick: () => setRibbonTab('output') },
+        { label: '功能區：繪圖', onClick: () => switchTab('draw'), separator: true },
+        { label: '功能區：檢視', onClick: () => switchTab('view') },
+        { label: '功能區：輸出', onClick: () => switchTab('output') },
       ],
     },
     { key: 'help', label: '說明', items: [{ label: '快捷鍵', onClick: () => setShowHelp(true) }] },
   ];
 
   const modeSwitch = (
-    <div className="flex ml-3 rounded overflow-hidden" style={{ border: '1px solid var(--ui-border)' }}>
+    <div className="flex sm:ml-3 rounded overflow-hidden shrink-0" style={{ border: '1px solid var(--ui-border)' }}>
       {([['cad', 'CAD 繪圖'], ['simulation', '軌跡模擬']] as const).map(([m, label]) => (
-        <button key={m} id={`mode-${m}`} onClick={() => handleModeChange(m)} className="h-[22px] px-3 text-xs cursor-pointer"
+        <button key={m} id={`mode-${m}`} onClick={() => { setDrawer(false); handleModeChange(m); }} aria-pressed={appMode === m} className="whitespace-nowrap h-[28px] sm:h-[22px] px-1.5 sm:px-3 text-xs cursor-pointer"
           style={appMode === m ? { background: 'var(--ui-accent)', color: 'var(--ui-accent-text)' } : { color: 'var(--ui-muted)' }}>
           {label}
         </button>
@@ -1234,7 +1257,10 @@ export default function App() {
       </RibbonGroup>
       <RibbonGroup title="檢核流程">
         {([['vehicle', '① 選車種'], ['path', '② 畫路徑'], ['result', '③ 看結果']] as const).map(([k, label]) => (
-          <RibbonButton key={k} label={label} active={sim.ui.rightTab === k} onClick={() => simStore.setUi({ rightTab: k })} />
+          <RibbonButton key={k} label={label} active={sim.ui.rightTab === k} onClick={() => {
+            simStore.setUi({ rightTab: k });
+            if (!panelOpen) togglePanel();
+          }} />
         ))}
       </RibbonGroup>
     </>
@@ -1437,11 +1463,22 @@ export default function App() {
   );
 
   return (
-    <div id="webtrafficcad-app-root" className="ui-drafting flex flex-col h-screen w-screen overflow-hidden text-xs" style={{ background: 'var(--ui-bg)', color: 'var(--ui-text)' }}>
+    <div id="webtrafficcad-app-root" className="ui-drafting flex flex-col h-dvh w-screen overflow-hidden text-xs" style={{ background: 'var(--ui-bg)', color: 'var(--ui-text)' }}>
       {fileInput}
       <MenuBar logoSrc={logoUrl} menus={menus} right={menuRight} />
-      <RibbonTabs tabs={[['draw', '繪圖'], ['view', '檢視'], ['output', '輸出']]} value={ribbonTab} onChange={k => setRibbonTab(k as any)} />
-      <Ribbon>{ribbonTab === 'draw' ? drawRibbon : ribbonTab === 'view' ? viewRibbon : outputRibbon}</Ribbon>
+      <RibbonTabs tabs={[['draw', '繪圖'], ['view', '檢視'], ['output', '輸出']]} value={ribbonTab} onChange={k => switchTab(k as typeof ribbonTab)}>
+        <div className="ml-auto flex items-center gap-1 self-center">
+          <button id="toggle-ribbon" aria-expanded={!ribbonHidden} aria-controls="ribbon"
+            aria-label={ribbonHidden ? '展開功能區' : '收合功能區'} title={ribbonHidden ? '展開功能區' : '收合功能區'}
+            className="flex items-center justify-center rounded w-8 h-6 hover:bg-white/10" onClick={() => setRibbonHidden(v => !v)}>
+            {ribbonHidden ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+          </button>
+          <button id="toggle-side-panel" aria-controls="right-property-panel" aria-expanded={panelOpen}
+            className="flex items-center justify-center px-2 gap-1 rounded h-6 hover:bg-white/10 aria-expanded:bg-white/10"
+            onClick={togglePanel}><PanelRight size={15} />{isCad ? '性質' : '模擬面板'}</button>
+        </div>
+      </RibbonTabs>
+      {!ribbonHidden && <Ribbon key={ribbonTab}>{ribbonTab === 'draw' ? drawRibbon : ribbonTab === 'view' ? viewRibbon : outputRibbon}</Ribbon>}
       {saveWarning && !autosaveOffer && (
         <div role="alert" id="save-warning" className="flex items-center justify-center gap-3 px-3 py-1.5 bg-amber-950 text-amber-100 border-b border-amber-600/40">
           <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -1460,7 +1497,22 @@ export default function App() {
             </button>
           )}
         </div>
-        {rightPanel}
+        {panelOpen && !narrow && rightPanel}
+        {drawer && narrow && <div id="mobile-panel" className="fixed inset-0 z-[80] flex justify-end">
+          <button className="absolute inset-0 bg-black/40" aria-label="返回畫布" onClick={() => setDrawer(false)} />
+          <aside role="dialog" aria-modal="true" aria-label={isCad ? '性質與圖層' : '軌跡模擬'}
+            className="relative flex flex-col w-[min(340px,92vw)] shadow-xl bg-[var(--ui-surface)]"
+            onKeyDown={e => {
+              e.stopPropagation();
+              if (e.key === 'Escape') setDrawer(false);
+            }}>
+            <div className="flex items-center justify-between px-3 h-10 shrink-0 border-b border-white/10">
+              <strong>{isCad ? '性質與圖層' : '軌跡模擬'}</strong>
+              <button autoFocus aria-label="關閉側邊面板" className="p-2" onClick={() => setDrawer(false)}><X size={18} /></button>
+            </div>
+            {rightPanel}
+          </aside>
+        </div>}
       </div>
       <StatusBar coordRef={coordRef} scaleRef={scaleRef} toggles={statusToggles} right={<span className="whitespace-nowrap shrink-0 pr-1">單位 公尺</span>} />
       {quickSelect && <QuickSelect items={visibleElements} selected={getSelectedElements()}
