@@ -661,9 +661,11 @@ export function computeQuantities(elements: CadElement[]) {
   };
   const polyArea = (pts: Point2D[]) => {
     let a = 0;
-    for (let i = 0; i < pts.length; i++) {
-      const p = pts[i], q = pts[(i + 1) % pts.length];
-      a += p.x * q.y - q.x * p.y;
+    // 先平移至首點，避免大地座標相乘後相減損失小面積標線的精度。
+    const o = pts[0];
+    for (let i = 1; i + 1 < pts.length; i++) {
+      const p = pts[i], q = pts[i + 1];
+      a += (p.x - o.x) * (q.y - o.y) - (q.x - o.x) * (p.y - o.y);
     }
     return Math.abs(a) / 2;
   };

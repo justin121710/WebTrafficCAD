@@ -3,7 +3,9 @@ import { buildCrossroadTemplate, defaultRoad, RoadOptions, validRoad } from '../
 import { CadElement } from '../types';
 import { besideDrawing, drawingShapes, placeDrawing } from '../placement';
 import { roadOverlap } from '../roadOverlap';
-import { LAYERS, Primitive, primitivesBounds } from '../markings';
+import { updateQuantities, Quantities } from '../quantityComparison';
+import { QuantityComparison } from './QuantityComparison';
+import { LAYERS, Primitive, primitivesBounds, computeQuantities, layerKeyOf } from '../markings';
 import { connectRoad, joinDrawing, roadEnds } from '../roadConnection';
 import { renderPrimitives } from '../renderPrimitives';
 
@@ -53,7 +55,8 @@ const fields = [
   ['armLength', '路段長 (m)', 32, 300, 'any'],
 ] as const;
 
-export function IntersectionDesigner({ elements, onClose, onApply }: {
+export function IntersectionDesigner({ elements, hiddenLayers, onExport, onClose, onApply }: {
+  hiddenLayers: string[]; onExport: (csv: string) => void;
   elements: CadElement[]; onClose: () => void; onApply: (plan: CadElement[], append: boolean) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -101,6 +104,33 @@ export function IntersectionDesigner({ elements, onClose, onApply }: {
   const overlaps = useMemo(() => plan && existing.length
     ? roadOverlap(existing, east, vertical, center, connection?.degrees ?? degrees, source ? gap : 0)
     : empty, [plan, existing, east, vertical, center, connection, degrees, source, gap]);
+
+  const [showQuantities, setShowQuantities] = useState(false);
+  const calculate = useMemo(() => (items: CadElement[]) =>
+    computeQuantities(items.filter(el => !hiddenLayers.includes(layerKeyOf(el)))), [hiddenLayers]);
+  const original = useMemo(() => showQuantities ? calculate(elements) : [], [calculate, elements, showQuantities]);
+  const current = useMemo(() => {
+    if (!showQuantities || !plan) return [];
+    const added = calculate(plan);
+    return append ? updateQuantities(original, source ? calculate(source.lines) : [], added) : added;
+  }, [showQuantities, plan, calculate, append, original, source]);
+  const settings = { customEast, north, linked, options, append, automatic, manual, degrees, roadId, gap };
+  const [pinned, setPinned] = useState<{ settings: typeof settings; rows: Quantities; name: 'A' | 'B' } | null>(null);
+  function pinOrSwap() {
+    setPinned({ settings, rows: current, name: pinned?.name === 'A' ? 'B' : 'A' });
+    if (!pinned) return;
+    const saved = pinned.settings;
+    setEast(saved.customEast);
+    setNorth(saved.north);
+    setLinked(saved.linked);
+    setOptions(saved.options);
+    setAppend(saved.append);
+    setAutomatic(saved.automatic);
+    setManual(saved.manual);
+    setDegrees(saved.degrees);
+    setRoadId(saved.roadId);
+    setGap(saved.gap);
+  }
 
   function roadRow(label: string, road: RoadOptions, change: (r: RoadOptions) => void) {
     return <>
@@ -193,7 +223,17 @@ export function IntersectionDesigner({ elements, onClose, onApply }: {
           </div>
         </fieldset>
         <div className="bg-[#0f1115] rounded border border-white/10 max-w-[340px] w-full mx-auto">
-          {plan ? <>
+          <div className="flex border-b border-white/10">
+            {['平面預覽', '數量比較'].map((name, i) =>
+              <button key={name} type="button" aria-pressed={showQuantities === !!i} onClick={() => setShowQuantities(!!i)}
+                className="flex-1 py-2 text-slate-400 aria-pressed:text-white aria-pressed:bg-white/10">{name}</button>)}
+          </div>
+          {plan ? showQuantities ? <>
+            <fieldset disabled={confirm}><QuantityComparison baseline={pinned?.rows ?? original} current={current} pinned={pinned?.name}
+              onPin={pinOrSwap} onClear={() => setPinned(null)} onExport={onExport} /></fieldset>
+            {overlaps.length > 0 && <button type="button" onClick={() => setShowQuantities(false)}
+              className="w-full py-2 text-red-200 bg-red-950/50">新路幅有重疊，查看平面預覽</button>}
+          </> : <>
             <Preview plan={plan} existing={existing} overlaps={overlaps} />
             <div aria-live="polite" className="text-center py-3 border-t border-white/10">
               東西向寬 {+(2 * east.lanes * east.laneWidth).toFixed(3)} m　南北向寬 {+(2 * vertical.lanes * vertical.laneWidth).toFixed(3)} m　{source ? `新增 ${plan.length - source.lines.length} 個物件` : `${plan.length} 個物件`}

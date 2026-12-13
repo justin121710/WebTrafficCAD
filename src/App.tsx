@@ -1408,7 +1408,9 @@ export default function App() {
         {rightPanel}
       </div>
       <StatusBar coordRef={coordRef} scaleRef={scaleRef} toggles={statusToggles} right={<span className="whitespace-nowrap shrink-0 pr-1">單位 公尺</span>} />
-      {designing && <IntersectionDesigner elements={elements} onClose={() => setDesigning(false)} onApply={applyIntersection} />}
+      {designing && <IntersectionDesigner elements={elements} hiddenLayers={hiddenLayers}
+        onExport={csv => downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${projectFileBase()}_方案比較.csv`)}
+        onClose={() => setDesigning(false)} onApply={applyIntersection} />}
       {showHelp && <HelpDialog onClose={() => setShowHelp(false)} />}
       {sharedOverlaysEl}
     </div>
