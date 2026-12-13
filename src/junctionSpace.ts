@@ -63,10 +63,10 @@ function grid(origin:Pt) {
     const clip=merged.flatMap(p=>p.map(path));
     return {occupied:op(subject,clip,Clip.ClipType.ctIntersection),left:op(subject,clip,Clip.ClipType.ctDifference)};
   }
-  return {partition,op,solids};
+  return {partition,op,solids,path};
 }
 
-function asIsland(lot:Lot,data:AuditInput,settings:SpaceSettings,id:string):IslandElement {
+export function asIsland(lot:Lot,data:AuditInput,settings:SpaceSettings,id:string):IslandElement {
   return {type:'island',id,points:lot.outline!,designVehicle:'passenger',laneWidth:0,hasHatching:false,
     refuge:{clearance:settings.gap,radius:settings.radius,rollingRadius:lot.radius,curve:'rolling-v1',
       fromJunction:true,sources:data.paths.map(p=>p.name+' · '+p.vehicle),sourceKeys:data.paths.map(p=>p.key)}};
@@ -76,25 +76,50 @@ export function addLots(input:SpaceInput,result:SpaceResult,indices:number[],id:
   return result.lots.filter(l=>canPlace(l) && indices.includes(l.index)).map(l=>asIsland(l,input.data,input.settings,id()));
 }
 
+// 只在同一份不可變的模擬與圖面快照內重用布林分區。改動邊界或淨距必須重建。
+function partitioner(data:AuditInput) {
+  let key='',cache:ReturnType<typeof partition>|undefined;
+  function partition(boundary:Pt[],gap:number) {
+    const g=grid(boundary[0]),box=bboxOf(boundary);
+    if (Math.max(box.maxX-box.minX,box.maxY-box.minY)>10000) throw new Error('圈選範圍超過 10 km，請按路口分別計算。');
+    const hulls=data.paths.flatMap(p=>p.hulls.filter(h=>bboxOverlap(box,h.bbox,gap/Math.cos(Math.PI/12)+0.001)));
+    const rawShapes=hulls.map(h=>h.pts);
+    const mask=g.op(g.solids([boundary]),[],Clip.ClipType.ctUnion);
+    const traffic=g.partition(mask,rawShapes);
+    if (!traffic.occupied.length) throw new Error('路口範圍內沒有車身掃掠，請重新圈選。');
+    const withGap=g.partition(traffic.left,gap?rawShapes.map(h=>expandConvex(h,gap)):[]);
+    const nearby=(els:CadElement[])=>reservedSurfaces(els).filter(ps=>ps.length>=3&&bboxOverlap(box,bboxOf(ps)));
+    const reserved=g.partition(withGap.left,nearby(data.elements.filter(e=>e.type!=='island')));
+    return {g,hulls,traffic,withGap,reserved,nearby};
+  }
+  return (boundary:Pt[],gap:number)=>{
+    const next=JSON.stringify([boundary,gap]);
+    if (cache && key===next) return cache;
+    cache=partition(boundary,gap);
+    key=next;
+    return cache;
+  };
+}
+
 /** 先對整個路口扣除所有車流，再分配用途。計算不需要任何預先設定的島體。 */
-export function junctionSpace({data,settings}:SpaceInput):SpaceResult {
+export function junctionSpace({data,settings}:SpaceInput) {
+  return createJunctionSolver(data)(settings);
+}
+
+export function createJunctionSolver(data:AuditInput) {
+  const prepare=partitioner(data);
+  return (settings:SpaceSettings)=>solveSpace(data,settings,prepare);
+}
+
+function solveSpace(data:AuditInput,settings:SpaceSettings,prepare:ReturnType<typeof partitioner>):SpaceResult {
   const {boundary,gap,radius,built}=settings;
   const error=boundaryError(boundary);
   if (error) throw new Error(error);
   if (!data.paths.length) throw new Error('請先建立可用的車輛軌跡。');
   if (!Number.isFinite(radius) || radius<0.01 || radius>20 || !Number.isFinite(gap) || gap<data.floor || gap<0 || gap>20)
     throw new Error('請檢查淨距及修圓半徑。');
-  const g=grid(boundary[0]),box=bboxOf(boundary);
-  if (Math.max(box.maxX-box.minX,box.maxY-box.minY)>10000) throw new Error('圈選範圍超過 10 km，請按路口分別計算。');
-  const hulls=data.paths.flatMap(p=>p.hulls.filter(h=>bboxOverlap(box,h.bbox,gap/Math.cos(Math.PI/12)+0.001)));
-  const rawShapes=hulls.map(h=>h.pts);
-  const mask=g.op(g.solids([boundary]),[],Clip.ClipType.ctUnion);
-  const traffic=g.partition(mask,rawShapes);
-  if (!traffic.occupied.length) throw new Error('路口範圍內沒有車身掃掠，請重新圈選。');
-  const withGap=g.partition(traffic.left,gap?rawShapes.map(h=>expandConvex(h,gap)):[]);
+  const {g,hulls,traffic,withGap,reserved,nearby}=prepare(boundary,gap);
   const prior=data.elements.filter((e):e is IslandElement=>e.type==='island' && !!e.refuge?.fromJunction && built.includes(e.id));
-  const nearby=(els:CadElement[])=>reservedSurfaces(els).filter(ps=>ps.length>=3&&bboxOverlap(box,bboxOf(ps)));
-  const reserved=g.partition(withGap.left,nearby(data.elements.filter(e=>e.type!=='island')));
   const other=data.elements.filter(e=>e.type==='island'&&!prior.some(item=>item.id===e.id));
   const fixed=g.partition(reserved.left,nearby(other));
   const lots:Lot[]=[];
@@ -131,7 +156,8 @@ export function junctionSpace({data,settings}:SpaceInput):SpaceResult {
     lot.room=measureRoom(outline);
     lot.center=lot.room.center;
     const placed=prior.find(e=>!e.cpLeft&&!e.cpRight&&sameOutline(e.points,outline) &&
-      e.refuge?.sourceKeys?.length===data.paths.length && data.paths.every((p,i)=>e.refuge!.sourceKeys![i]===p.key));
+      e.refuge?.clearance===gap && e.refuge.radius===radius &&
+      e.refuge.sourceKeys?.length===data.paths.length && data.paths.every((p,i)=>e.refuge!.sourceKeys![i]===p.key));
     if (placed) lot.placed=placed.id;
   }
   lots.sort((a,b)=>Number(a.touches)-Number(b.touches) || Math.round(b.area*1000)-Math.round(a.area*1000) ||
@@ -184,4 +210,11 @@ export function spaceCsv(input:SpaceInput,result:SpaceResult,picks:number[],choi
     if (l.outline) trace(l.index,'修圓',l.outline);
   }
   return '\ufeff'+rows.map(r=>r.join(',')).join('\r\n')+'\r\n';
+}
+
+// 重算配對必須比較實心面積，外環包含的孔洞不計。與全路口差集共用整數座標系。
+export function overlapArea(a:Pt[],region:Region) {
+  if (!a.length || !region[0]?.length || !bboxOverlap(bboxOf(a),bboxOf(region[0]))) return 0;
+  const g=grid(a[0]);
+  return regionSum(g.op(g.solids([a]),region.map(g.path),Clip.ClipType.ctIntersection));
 }

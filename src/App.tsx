@@ -138,8 +138,11 @@ export default function App() {
   });
 
   // Undo / Redo system historical timeline
-  const [historyStack, setHistoryStack] = useState<CadElement[][]>([]);
-  const [redoStack, setRedoStack] = useState<CadElement[][]>([]);
+  const [brief,setBrief]=useState(()=>readStreetBrief());
+  type CadSnapshot={elements:CadElement[];space?:SpaceSettings};
+
+  const [historyStack, setHistoryStack] = useState<CadSnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<CadSnapshot[]>([]);
 
   // Custom persistent toast state for graceful sandboxed alerts
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
@@ -265,7 +268,7 @@ export default function App() {
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, [
-    elements, historyStack, redoStack, activeTool, selectedElement, selectedElementIds,
+    elements, historyStack, redoStack, brief.space, activeTool, selectedElement, selectedElementIds,
     appMode,
   ]);
 
@@ -333,37 +336,40 @@ export default function App() {
   });
 
 
+  function snapshot(currentElements:CadElement[]):CadSnapshot {
+    // 只保存繪圖與連動的差集設定。道路調查筆記、等候條件和模擬另行管理。
+    return {elements:structuredClone(currentElements),space:brief.space};
+  }
   const saveHistory = (currentElements: CadElement[]) => {
-    try {
-      const json = JSON.stringify(currentElements);
-      const clone = JSON.parse(json);
-      // 與上一筆相同（例如屬性面板聚焦後未修改）不重複記錄，避免多按一次復原才有反應
-      setHistoryStack(prev => (prev.length && JSON.stringify(prev[prev.length - 1]) === json ? prev : [...prev, clone]));
-      setRedoStack([]);
-    } catch (e) {
-      setHistoryStack(prev => [...prev, [...currentElements]]);
-      setRedoStack([]);
-    }
+    const step=snapshot(currentElements);
+    setHistoryStack(prev=>{
+      const last=prev.at(-1);
+      return last && last.space===step.space && JSON.stringify(last.elements)===JSON.stringify(step.elements)?prev:[...prev,step];
+    });
+    setRedoStack([]);
   };
-
+  const restoreStep=(step:CadSnapshot)=>{
+    setElements(step.elements);
+    setBrief(prev=>({...prev,space:step.space}));
+    setSelectedElement(null);
+    setSelectedElementIds([]);
+    setSelectedAnchorIndices([]);
+  };
   const handleUndo = () => {
-    if (historyStack.length === 0) return;
-    const previous = historyStack[historyStack.length - 1];
+    const previous=historyStack.at(-1);
+    if (!previous) return;
+    const current=snapshot(elements);
     setHistoryStack(prev => prev.slice(0, -1));
-    setRedoStack(prev => [...prev, JSON.parse(JSON.stringify(elements))]);
-    setElements(previous);
-    setSelectedElement(null);
-    setSelectedElementIds([]);
+    setRedoStack(prev => [...prev,current]);
+    restoreStep(previous);
   };
-
   const handleRedo = () => {
-    if (redoStack.length === 0) return;
-    const next = redoStack[redoStack.length - 1];
+    const next=redoStack.at(-1);
+    if (!next) return;
+    const current=snapshot(elements);
     setRedoStack(prev => prev.slice(0, -1));
-    setHistoryStack(prev => [...prev, JSON.parse(JSON.stringify(elements))]);
-    setElements(next);
-    setSelectedElement(null);
-    setSelectedElementIds([]);
+    setHistoryStack(prev => [...prev,current]);
+    restoreStep(next);
   };
 
   // Handlers
@@ -436,7 +442,6 @@ export default function App() {
   const [presets, setPresets] = useState<IntersectionPreset[]>([]);
   const [startHidden, setStartHidden] = useState(false);
   const [designing, setDesigning] = useState(false);
-  const [brief,setBrief]=useState(()=>readStreetBrief());
   const [street,setStreet]=useState(false);
   const [audit,setAudit]=useState<AuditInput|null>(null);
   const [dutch, setDutch] = useState(false);
@@ -1696,19 +1701,20 @@ export default function App() {
         onClose={()=>setSpace(null)} onSim={()=>{setSpace(null);handleModeChange('simulation')}}
         onCsv={csv=>downloadBlob(new Blob([csv],{type:'text/csv;charset=utf-8'}),projectFileBase()+'_全路口差集.csv')}
         onDraw={s=>{pickingRefuge.current=null;pickingSpace.current=s;setSpace(null);selectItems([]);setActiveTool('refuge_area')}}
-        onSave={(s,items)=>{
+        onSave={(s,items,update=false)=>{
           if (space.data.elements!==elements) return;
+          if (items.length||JSON.stringify(s)!==JSON.stringify(brief.space)) saveHistory(elements);
           setBrief(prev=>({...prev,space:s}));
           if (items.length) {
-            saveHistory(elements);
-            setElements(prev=>[...prev,...items]);
+            const updates=new Map(items.map(item=>[item.id,item]));
+            setElements(prev=>update?prev.map(e=>updates.get(e.id)??e):[...prev,...items]);
             selectItems([]);
             // 用邊界決定視野，避免長引道縮小路口，並保持新島的曲線輪廓清晰。
             setFitSelection([{type:'BuildingLine',id:'space-view',points:s.boundary}]);
             setHiddenLayers(prev=>prev.filter(k=>k!=='refuge'));
           }
           setSpace(null);
-          showToast(items.length?'已建立 '+items.length+' 座曲線島，請核對通行及等候空間。':'已保留路口範圍與分區註記。','success');
+          showToast(items.length?(update?'已更新 ':'已建立 ')+items.length+' 座曲線島，請核對通行及等候空間。':'已保留路口範圍與分區註記。','success');
         }}/>}
       {audit && <ClearanceAudit rule={brief.waiting} onRule={waiting=>setBrief(previous=>({...previous,waiting}))} input={audit} canDemo={canDemo} hidden={hiddenLayers} projectName={projectName}
         onClose={()=>setAudit(null)} onAction={action=>{

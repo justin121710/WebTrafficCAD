@@ -19,7 +19,7 @@ const shots={};
 try {
   const page=async()=>{
     const p=await b.newPage({offline:true,viewport:{width:1480,height:1020},acceptDownloads:true});
-    p.setDefaultTimeout(60000);
+    p.setDefaultTimeout(75000);
     p.on('pageerror',e=>faults.push(e.message));
     p.on('request',r=>{if(/^https?:/.test(r.url())) faults.push(r.url());});
     return p;
@@ -109,9 +109,61 @@ try {
       const reviewed=await saveFile(replay.locator('#save-project-btn'));
       assert.equal(Object.keys(JSON.parse(reviewed).cad.streetBrief.space.choices).length,42);
       files['examples/whole-reviewed.json']=reviewed;
+      const action=name=>replay.getByRole('button',{name,exact:true});
+      const drawing=async (name,selector)=>{
+        await replay.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        shots[name]='data:image/png;base64,'+(await replay.locator(selector).screenshot()).toString('base64');
+      };
+      const revision=async (key,count)=>{
+        await replay.locator('#compare-changes').click();
+        await replay.locator('#change-panel').waitFor();
+        await action('放大島緣').click();
+        await drawing(key,'#change-map');
+        files['examples/'+key+'.csv']=await saveFile(action('更新對照 CSV'));
+        await action('更新曲線島（'+count+'）').click();
+        await action('確認更新島體').click();
+        await replay.locator('#menu-file-btn').click();
+        const updated=await saveFile(replay.locator('#save-project-btn'));
+        files['examples/'+key+'.json']=updated;
+        const after=JSON.parse(updated),before=JSON.parse(reviewed);
+        const edits=after.cad.elements.filter(el=>el.previousRefuge);
+        assert.equal(edits.length,count);
+        for(const el of edits)
+          assert.deepEqual(el.previousRefuge.points,before.cad.elements.find(e=>e.id===el.id).points);
+        assert.deepEqual(after.cad.streetBrief.space.built,before.cad.streetBrief.space.built);
+        await replay.locator('#ribbon-tab-output').click();
+        files['examples/'+key+'.dxf']=await saveFile(replay.locator('#export-dxf-btn'));
+        await replay.locator('#ribbon-tab-draw').click();
+        return after;
+      };
+      await replay.locator('#design-space').click();
+      await replay.locator('#space-replay').waitFor();
+      await replay.getByLabel('修圓上限 (m)').fill('0.45');
+      await action('重新計算').click();
+      const rounded=await revision('whole-radius',8);
+      assert.equal(Object.keys(rounded.cad.streetBrief.space.choices).length,42);
+      await replay.keyboard.press('Control+z');
+      await replay.locator('#menu-file-btn').click();
+      const undo=JSON.parse(await saveFile(replay.locator('#save-project-btn')));
+      assert.deepEqual(undo.cad.elements,JSON.parse(reviewed).cad.elements);
+      assert.deepEqual(undo.cad.streetBrief,JSON.parse(reviewed).cad.streetBrief);
+      await replay.locator('#mode-simulation').click();
+      await replay.locator('#sim-tab-path').click();
+      await replay.getByText('東側右轉',{exact:true}).first().click();
+      const radius=replay.locator('tbody tr td:nth-child(4) input.sim-num');
+      assert.equal(await radius.inputValue(),'8');
+      await radius.fill('9');
+      await replay.locator('#mode-cad').click();
+      await replay.locator('#design-space').click();
+      const turn=await revision('whole-turn',2);
+      assert.equal(turn.simulation.paths.find(p=>p.name==='東側右轉').source.nodes[1].R,9);
+      await replay.locator('#design-space').click();
+      await replay.locator('#space-replay').filter({hasText:'8 座已建島逐點核對完成'}).waitFor();
+      await action('與前版比對').click();
+      assert.ok((await replay.locator('#change-stats').innerText()).includes('41.243'));
       await replay.close();
       const study=await readFile('docs/whole-study.html','utf8');
-      files['Whole-junction-study.pdf']=await pdf(study.replace(/{{(\w+)}}/g,(_,key)=>{assert.ok(shots[key]);return shots[key];}));
+      files['Whole-junction-study.pdf']=await pdf(study.replace(/{{([\w-]+)}}/g,(_,key)=>{assert.ok(shots[key]);return shots[key];}));
       console.log('全路口差集已從零座島建立，重開專案後逐點吻合');
       continue;
     } else if(project==='street-walk'){

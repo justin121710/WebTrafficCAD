@@ -77,3 +77,91 @@ test('無預設島即可建立內部曲線島。存檔可重現，變動及漏�
   assert.notEqual(projectError({cad}),'');
   assert.throws(()=>junctionSpace(input),/淨距/);
 });
+
+import {revisionPreview,revisionPatch,revisionCsv} from '../src/junctionRevision';
+import {createJunctionSolver} from '../src/junctionSpace';
+
+test('分區順序改變時以輪廓配對，保留識別碼、前版、用途及目前試放限制',()=>{
+  const input=sample(box(4,-2,2,15));
+  const first=junctionSpace(input);
+  const [old]=addLots(input,first,[1],()=> 'same-id');
+  const original=JSON.stringify(old);
+  input.data.elements=[old];
+  input.settings.built=[old.id];
+  input.settings.radius=0.35;
+  const next=junctionSpace(input);
+  next.lots.reverse();
+  next.lots.forEach((l,i)=>l.index=i+1);
+  const choices={[first.lots[1].key]:4};
+  const preview=revisionPreview(input,next,choices);
+  assert.ok(preview.ready);
+  assert.equal(preview.rows[0].lot?.index,2);
+  assert.ok(preview.after>preview.before);
+  assert.equal(preview.lost,0);
+  assert.deepEqual(preview.choices,choices);
+  const [moved]=revisionPatch(input,preview);
+  assert.equal(JSON.stringify(old),original);
+  assert.equal(moved.id,old.id);
+  assert.equal(moved.previousRefuge?.refuge.radius,0.65);
+  assert.equal(moved.refuge?.radius,0.35);
+  assert.ok(revisionCsv(input,preview).includes('same-id'));
+  assert.equal(revisionPreview(input,next,choices,4.5).ready,false);
+  input.data.unavailable=['車流不足'];
+  assert.deepEqual(revisionPatch(input,preview),[]);
+  input.data.unavailable=[];
+  input.data.elements=[moved];
+  const history=revisionPreview(input,junctionSpace(input),choices);
+  assert.ok(history.history);
+  assert.equal(history.after,preview.after);
+  assert.equal(history.before,preview.before);
+  assert.deepEqual(revisionPatch(input,history),[]);
+  assert.equal(projectError({cad:{elements:[moved],streetBrief:{space:input.settings}}}),'');
+});
+
+test('車流切開舊島或兩舊島合併，阻擋整批覆寫。舊註記另列原始座標',()=>{
+  const first=sample(box(1,-2,1,15));
+  const r=junctionSpace(first);
+  const [old]=addLots(first,r,[1],()=> 'left');
+  const cut=sample(box(5,-2,1,15));
+  cut.data.elements=[old];
+  cut.settings.built=[old.id];
+  const init=revisionPreview(cut,junctionSpace(cut),{[r.lots[1].key]:2});
+  assert.match(init.rows[0].reason!,/跨越多個/);
+  assert.equal(init.lost,1);
+  assert.ok(revisionCsv(cut,init).includes('未沿用註記'));
+  assert.ok(revisionCsv(cut,init).includes('銜接人行道'));
+  assert.deepEqual(revisionPatch(cut,init),[]);
+  const split=sample(box(5,-2,1,15));
+  let count=0;
+  const both=addLots(split,junctionSpace(split),[1,2],()=>String(++count));
+  const merged=sample(box(0,0,10,1));
+  merged.data.elements=both;
+  merged.settings.built=both.map(e=>e.id);
+  const info=revisionPreview(merged,junctionSpace(merged),{});
+  assert.ok(info.rows.every(r=>r.reason?.includes('合併')));
+  assert.equal(info.ready,false);
+});
+
+test('位移過大、手動控制點或原島失去餘地時保留現況',()=>{
+  const input=sample(box(4,-2,2,15));
+  const [old]=addLots(input,junctionSpace(input),[1],()=> 'old');
+  input.settings.built=[old.id];
+  input.data.elements=[old];
+  input.settings.radius=0.35;
+  const cp={...old,cpLeft:old.points,cpRight:old.points};
+  input.data.elements=[cp];
+  assert.match(revisionPreview(input,junctionSpace(input),{}).rows[0].reason!,/手調/);
+  input.data.elements=[{...old,points:old.points.map(p=>({...p,y:p.y+6}))}];
+  assert.match(revisionPreview(input,junctionSpace(input),{}).rows[0].reason!,/交集/);
+  input.data.elements=[{...old,points:old.points.map(p=>({...p,y:p.y+16}))}];
+  assert.match(revisionPreview(input,junctionSpace(input),{}).rows[0].reason!,/無對應/);
+});
+
+test('快取的車流分區在改變淨距和邊界後與完整重算逐點相同',()=>{
+  const input=sample(box(4,-2,2,15));
+  const solve=createJunctionSolver(input.data);
+  for(const [radius,gap,w] of [[0.65,0,10],[0.45,0,10],[0.45,0.3,10],[0.45,0.3,11],[0.65,0,10]]){
+    const settings={...input.settings,boundary:box(0,0,w,10),gap,radius};
+    assert.deepEqual(solve(settings),junctionSpace({...input,settings}));
+  }
+});

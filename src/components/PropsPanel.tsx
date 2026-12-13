@@ -522,7 +522,7 @@ export default function PropsPanel({
               {island.refuge.rollingRadius && <Row label="實際滾圓"><Val>{m(island.refuge.rollingRadius,3)}</Val></Row>}
               <Row label="節點數"><Val>{island.points.length}</Val></Row>
               <Actions><Btn primary id="edit-refuge" onClick={() => onEditRefuge(island)}>{island.refuge?.fromJunction?'重算全路口差集':'重新設計庇護島'}</Btn></Actions>
-              {island.previousRefuge && <Note>已保留前版，可在重新設計時比較或換回。</Note>}
+              {island.previousRefuge && <Note>{island.refuge.fromJunction?'已保存前版輪廓。重算全路口差集後可與前版比對。':'已保留前版，可在重新設計時比較或換回。'}</Note>}
               <Note>{island.refuge.sources.join('、') || '範本概念輪廓，尚未依車輛掃掠裁切。請完成軌跡後重新設計。'}</Note>
               <Note>島體隱藏後仍參與檢核，輪廓不隨軌跡自動改變。</Note>
               <RefugeChecks projectName={projectName} island={island} review={onReviewPath}/>

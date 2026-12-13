@@ -1,4 +1,6 @@
-import {useEffect,useRef,useState} from 'react';
+import {SpaceComparison} from './SpaceComparison';
+import {revisionPreview,revisionPatch} from '../junctionRevision';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {ChevronRight,Layers,LoaderCircle,X} from 'lucide-react';
 import {account,addLots,canPlace,junctionSpace,regionSum,spaceCsv,treatments,type Decisions,type Lot,type Region,type SpaceSettings,type SpaceInput,type SpaceResult} from '../junctionSpace';
 import {bboxOf} from '../simulation/geom';
@@ -17,24 +19,35 @@ type View='raw'|'lots'|'detail';
 
 function useSpace(input:SpaceInput) {
   const [value,set]=useState<Result>();
+  // 已完成的 worker 可以重用同一份車流。未完成就換參數時直接中斷，避免舊結果排隊覆蓋新值。
+  const idle=useRef<{worker:Worker;data:SpaceInput['data']}|null>(null);
+  useEffect(()=>()=>{idle.current?.worker.terminate();idle.current=null;},[]);
   useEffect(()=>{
     if (!input.data.paths.length || !input.settings.boundary.length) return;
     let worker:Worker|undefined,timer:ReturnType<typeof setTimeout>|undefined,live=true;
     const finish=(response:Omit<Result,'input'>)=>{
-      worker?.terminate();if (live) set({input,...response});
+      if (!live) return;
+      if (worker) {
+        idle.current={worker,data:input.data};
+        worker.onmessage=null;worker.onerror=null;worker=undefined;
+      }
+      set({input,...response});
     };
     const retry=()=>{
-      worker?.terminate();
+      worker?.terminate();worker=undefined;
       timer=setTimeout(()=>{
         try {finish({result:junctionSpace(input)});}
         catch(e){finish({error:e instanceof Error?e.message:'路口差集計算失敗。'});}
       },60);
     };
     try {
-      worker=new Worker(new URL('../junctionSpace.worker.ts',import.meta.url),{type:'module'});
+      const reuse=idle.current?.data===input.data;
+      if(!reuse)idle.current?.worker.terminate();
+      worker=reuse?idle.current!.worker:new Worker(new URL('../junctionSpace.worker.ts',import.meta.url),{type:'module'});
+      idle.current=null;
       worker.onmessage=e=>finish(e.data);
       worker.onerror=e=>{e.preventDefault();retry();};
-      worker.postMessage(input);
+      worker.postMessage(reuse?{settings:input.settings}:input);
     }catch {retry();}
     return ()=>{live=false;worker?.terminate();clearTimeout(timer);};
   },[input]);
@@ -95,7 +108,7 @@ function SpaceMap({input,result,active,view,picks,choices,select}:{
 }
 
 export function JunctionSpace({initial,onClose,onDraw,onSave,onSim,onCsv,minimum}:{
-  initial:SpaceInput;onClose:()=>void;onDraw:(s:SpaceSettings)=>void;onSave:(settings:SpaceSettings,items:IslandElement[])=>void;
+  initial:SpaceInput;onClose:()=>void;onDraw:(s:SpaceSettings)=>void;onSave:(settings:SpaceSettings,items:IslandElement[],update?:boolean)=>void;
   onSim:()=>void;onCsv:(csv:string)=>void;minimum?:number;
 }){
   const ref=useRef<HTMLDialogElement>(null);
@@ -124,12 +137,18 @@ export function JunctionSpace({initial,onClose,onDraw,onSave,onSim,onCsv,minimum
   const mayAdd=(l:Lot)=>canPlace(l)&&(!minimum||!!l.room&&l.room.diameter>=minimum);
   const quick=inside.filter(l=>mayAdd(l)&&validSize&&l.room!.diameter>=+size&&!choices[l.key]);
   const totals=result&&account(result,picks,choices);
+  const [comparing,compare]=useState(false);
+  const revision=useMemo(()=>comparing&&result?revisionPreview(input,result,choices,minimum):undefined,[comparing,result,input,choices,minimum]);
+  const historyAvailable=!result?.stale.length&&data.elements.some(e=>e.type==='island'&&e.previousRefuge?.refuge.fromJunction&&
+    lots.some(l=>l.placed===e.id));
+  const frozen=initial.settings.built.filter(id=>!settings.built.includes(id)).length;
+  const lost=Object.keys(choices).length-lots.filter(l=>!l.placed&&choices[l.key]).length;
   const matched=lots.filter(l=>l.placed).length;
   useEffect(()=>{const el=ref.current!;el.showModal();return ()=>el.close();},[]);
-  function rerun(freeze=false){
+  function rerun(built=settings.built){
     if (invalid) return;
-    replace({data,settings:{...settings,gap:+gap,radius:+radius,built:freeze?[]:settings.built}});
-    choose([]);focus(0);show('inner');review(false);switchTo('lots');
+    replace({data,settings:{...settings,gap:+gap,radius:+radius,built}});
+    compare(false);choose([]);focus(0);show('inner');review(false);switchTo('lots');
   }
   function select(l:Lot){
     if(!list.includes(l))show('all');
@@ -142,11 +161,19 @@ export function JunctionSpace({initial,onClose,onDraw,onSave,onSim,onCsv,minimum
     annotate(next);
     choose(prev=>value===-1?[...prev.filter(i=>i!==l.index),l.index]:prev.filter(i=>i!==l.index));review(false);
   }
+  function update(){
+    if(!revision?.ready||dirty||!validSize||!result)return;
+    const items=revisionPatch(input,revision);
+    if(!items.length)return;
+    const ids=new Set([...items.map(e=>e.id),...lots.map(l=>l.placed)]);
+    onSave({...current,built:settings.built.filter(id=>ids.has(id)),choices:revision.choices},items,true);
+  }
   function save(){
     if(!result||locked)return;
     const items=addLots(input,result,picks,()=>newId('refuge'));
     const keep=Object.fromEntries(lots.filter(l=>choices[l.key]&&!l.placed).map(l=>[l.key,choices[l.key]]));
-    onSave({...current,built:[...lots.flatMap(l=>l.placed?[l.placed]:[]),...items.map(e=>e.id)],choices:keep},items);
+    const retained=new Set(lots.map(l=>l.placed));
+    onSave({...current,built:[...settings.built.filter(id=>retained.has(id)),...items.map(e=>e.id)],choices:keep},items);
   }
   return <dialog ref={ref} id="junction-space" aria-labelledby="space-title" onCancel={onClose} onKeyDown={e=>e.stopPropagation()}
     className="m-auto w-[1180px] max-w-[97vw] max-h-[96dvh] text-xs tabular-nums open:flex flex-col rounded-xl border border-white/15 shadow-xl bg-[#20262e] text-slate-100 backdrop:bg-black/65">
@@ -155,14 +182,20 @@ export function JunctionSpace({initial,onClose,onDraw,onSave,onSim,onCsv,minimum
       <span className="hidden sm:block text-slate-300">圈選整個路口　／　{data.paths.length} 組車流　／　含隱藏實體</span>
       <button className="ml-auto" onClick={onClose} aria-label="關閉全路口差集"><X size={18}/></button>
     </header>
+    {revision?.rows.length&&result?<SpaceComparison input={input} result={result} revision={revision}
+      onBack={()=>compare(false)} onSave={update} onCsv={onCsv}
+      onFreeze={id=>rerun(settings.built.filter(k=>k!==id))}/>:<>
     <div className="p-4 overflow-auto min-h-0 space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <label>車身淨距 (m)<input type="number" className={field} min={data.floor} max={20} step="any" value={gap} onChange={e=>{writeGap(e.target.value);review(false);}}/></label>
         <label>修圓上限 (m)<input type="number" className={field} min={0.01} max={20} step="any" value={radius} onChange={e=>{writeRadius(e.target.value);review(false);}}/></label>
         <button className={button} disabled={invalid||!dirty||!settings.boundary.length} onClick={()=>rerun()}>重新計算</button>
+        {historyAvailable&&<button id="change-history" className={button+' text-teal-200'} disabled={dirty} onClick={()=>compare(true)}>與前版比對</button>}
         <button className={button+' ml-auto'} disabled={invalid||!validSize||!data.paths.length} onClick={()=>onDraw({...current,gap:+gap,radius:+radius,choices})}>{settings.boundary.length?'重畫路口邊界':'圈選整個路口'}</button>
         <button className={button} onClick={onSim}>檢查車流</button>
       </div>
+      {!!frozen&&<div className="text-amber-200">本次有 {frozen} 座原島按現況保留。儲存後將固定為既有島，不再連動重算。
+        <button className={button+' ml-2'} disabled={invalid} onClick={()=>rerun(initial.settings.built)}>重新納入原島</button></div>}
       {dirty&&<div className="text-amber-200">{invalid?'淨距須為 '+data.floor+' 至 20 m，修圓半徑為 0.01 至 20 m。':'數值未套用，重算會清除本次勾選。'}</div>}
       {!!data.unavailable.length&&<p role="alert" className="text-amber-200">未納入 {data.unavailable.join('、')}。暫停建島，請先補齊或顯示軌跡。</p>}
       {!settings.boundary.length||!data.paths.length?
@@ -176,9 +209,11 @@ export function JunctionSpace({initial,onClose,onDraw,onSave,onSim,onCsv,minimum
           {([['路口面積',result.total],['車身掃掠',regionSum(result.swept)],['未掃掠',result.raw],['淨距帶',regionSum(result.buffer)],['可檢討餘地',result.free]] as const).map(([label,val])=>
             <div className="bg-[#151d25] px-3 py-2" key={label}>{label}<div className={'text-base font-semibold '+(label==='未掃掠'?'text-teal-200':'')}>{fmt(val)} <span className="text-xs font-normal">m²</span></div></div>)}
         </div>
+        {lost>0&&<p className="text-amber-200">有 {lost} 筆註記無法對回原分區。儲存後請重新判讀用途。</p>}
         {!!result.stale.length&&<div role="alert" className="rounded-md p-2 bg-amber-900/30 text-amber-100">
-          有 {result.stale.length} 座已建島無法依目前車流和邊界重現。原圖保留，請檢查軌跡或將既有島列為保留區後再算。
-          <button className={button+' ml-2'} disabled={invalid} onClick={()=>rerun(true)}>保留既有島再算</button>
+          有 {result.stale.length} 座島的輪廓、來源或設計條件改變。原圖保留，可檢視差異後更新。
+          <button id="compare-changes" className={primary+' ml-2'} disabled={dirty||!validSize} onClick={()=>compare(true)}>比對更新</button>
+          <button className={button+' ml-2'} disabled={invalid} onClick={()=>rerun([])}>保留既有島再算</button>
         </div>}
         <div className="grid md:grid-cols-[minmax(0,1.45fr)_minmax(326px,1fr)] gap-4">
           <section className="min-w-0 space-y-2" id="space-map">
@@ -246,10 +281,11 @@ export function JunctionSpace({initial,onClose,onDraw,onSave,onSim,onCsv,minimum
     </div>
     <footer className="border-t border-white/10 p-3 flex flex-wrap gap-2 justify-end items-center">
       {result&&<button className={button+' mr-auto'} disabled={dirty||!validSize} onClick={()=>onCsv(spaceCsv({data,settings:current},result,picks,choices))}>分區與座標 CSV</button>}
-      {confirm&&<span role="alert" className="text-amber-200">建立 {picks.length} 座曲線島，可整批復原。請先核對車種及通行需要。</span>}
+      {confirm&&<span role="alert" className="text-amber-200">{picks.length?'建立 '+picks.length+' 座曲線島。':''}{lost?'有 '+lost+' 筆註記不會沿用。':''}可整批復原。</span>}
       <button className={button} onClick={()=>confirm?review(false):onClose()}>{confirm?'返回核對':'取消'}</button>
-      {result&&<button className={primary} disabled={locked} onClick={()=>picks.length&&!confirm?review(true):save()}>
-        {confirm?'確認建立':picks.length?'建立曲線島（'+picks.length+'）':'儲存範圍與註記'}</button>}
+      {result&&<button className={primary} disabled={locked} onClick={()=>(picks.length||lost||frozen)&&!confirm?review(true):save()}>
+        {confirm?(picks.length?'確認建立':'確認儲存'):picks.length?'建立曲線島（'+picks.length+'）':'儲存範圍與註記'}</button>}
     </footer>
+    </>}
   </dialog>;
 }
