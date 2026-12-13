@@ -134,201 +134,7 @@ export function sampleArc(
   return points;
 }
 
-/**
- * Solves a Symmetrical Three-Centered Curve
- * Given incoming tangent point pStart, intersection vertex pIntersection, and outgoing tangent point pEnd.
- * Golden standard: R1 : R2 : R3 = 3 : 1 : 3
- * Central angle of transition arcs theta1 = 15° (0.2618 rad)
- */
-export function solveThreeCenteredCurve(
-  pStart: Point2D,
-  pIntersection: Point2D,
-  pEnd: Point2D,
-  R2: number
-): {
-  O1: Point2D;
-  O2: Point2D;
-  O3: Point2D;
-  T1: Point2D;
-  C12: Point2D;
-  C23: Point2D;
-  T2: Point2D;
-  points: Point2D[];
-  isCcw: boolean;
-} | null {
-  // Symmetrical radii ratio: R1 = R3 = 3 * R2
-  let R1 = 3 * R2;
-  let R3 = 3 * R2;
-
-  // Tangent unit directions from intersection vertex pIntersection
-  const u1 = normalize({ x: pStart.x - pIntersection.x, y: pStart.y - pIntersection.y });
-  const u2 = normalize({ x: pEnd.x - pIntersection.x, y: pEnd.y - pIntersection.y });
-
-  const d = dot(u1, u2);
-  if (Math.abs(d - 1.0) < 1e-4) {
-    return null; // Parallel or invalid lines
-  }
-
-  // Bisector vector pointing inwards
-  const b = normalize({ x: u1.x + u2.x, y: u1.y + u2.y });
-
-  // Inward normals on both tangents
-  const n1 = getInwardNormal(u1, b);
-  const n2 = getInwardNormal(u2, b);
-
-  // Vertex turn direction
-  const cross = crossProduct(u1, u2);
-  const isCcw = cross > 0;
-
-  // Angle of intersection alpha
-  const cosAlpha = Math.max(-1, Math.min(1, d));
-  const alpha = Math.acos(cosAlpha);
-
-  const sinAlphaHalf = Math.sin(alpha / 2);
-  if (sinAlphaHalf < 1e-4) return null;
-
-  // Symmetrical transition central angle (start at 15 degrees)
-  let theta1 = 15 * (Math.PI / 180);
-
-  let O1: Point2D = { x: 0, y: 0 };
-  let O2: Point2D = { x: 0, y: 0 };
-  let O3: Point2D = { x: 0, y: 0 };
-  let T1: Point2D = { x: 0, y: 0 };
-  let T2: Point2D = { x: 0, y: 0 };
-  let C12: Point2D = { x: 0, y: 0 };
-  let C23: Point2D = { x: 0, y: 0 };
-  let solved = false;
-
-  // We will try solving using standard offset methods.
-  // If it fails or has no real solution, we gradually decay theta1 or fallback to the elegant intersection base construction.
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const p = (R1 - R2) * (1 - Math.cos(theta1));
-    const h = R2 + p;
-    const d_O2 = h / sinAlphaHalf;
-
-    O2 = {
-      x: pIntersection.x + d_O2 * b.x,
-      y: pIntersection.y + d_O2 * b.y,
-    };
-
-    const v1 = {
-      x: pIntersection.x + R1 * n1.x - O2.x,
-      y: pIntersection.y + R1 * n1.y - O2.y,
-    };
-
-    const B_quad = 2 * dot(u1, v1);
-    const C_quad = dot(v1, v1) - (R1 - R2) ** 2;
-    const disc_O1 = B_quad * B_quad - 4 * C_quad;
-
-    const v2 = {
-      x: pIntersection.x + R3 * n2.x - O2.x,
-      y: pIntersection.y + R3 * n2.y - O2.y,
-    };
-
-    const B3_quad = 2 * dot(u2, v2);
-    const C3_quad = dot(v2, v2) - (R3 - R2) ** 2;
-    const disc_O3 = B3_quad * B3_quad - 4 * C3_quad;
-
-    if (disc_O1 >= 0 && disc_O3 >= 0) {
-      const x1 = (-B_quad + Math.sqrt(disc_O1)) / 2;
-      const x2 = (-B_quad - Math.sqrt(disc_O1)) / 2;
-      const x = Math.max(x1, x2);
-
-      O1 = {
-        x: pIntersection.x + x * u1.x + R1 * n1.x,
-        y: pIntersection.y + x * u1.y + R1 * n1.y,
-      };
-
-      T1 = {
-        x: pIntersection.x + x * u1.x,
-        y: pIntersection.y + x * u1.y,
-      };
-
-      const y1 = (-B3_quad + Math.sqrt(disc_O3)) / 2;
-      const y2 = (-B3_quad - Math.sqrt(disc_O3)) / 2;
-      const y = Math.max(y1, y2);
-
-      O3 = {
-        x: pIntersection.x + y * u2.x + R3 * n2.x,
-        y: pIntersection.y + y * u2.y + R3 * n2.y,
-      };
-
-      T2 = {
-        x: pIntersection.x + y * u2.x,
-        y: pIntersection.y + y * u2.y,
-      };
-
-      solved = true;
-      break;
-    }
-
-    // Decay theta1 (transition angle) to make the curve gentler
-    theta1 *= 0.7;
-  }
-
-  // If still not solved, fallback to the 100% solid graphical construction:
-  if (!solved) {
-    // Fallback graphical method
-    const d_ref = R1 / sinAlphaHalf;
-    const P_ref = {
-      x: pIntersection.x + d_ref * b.x,
-      y: pIntersection.y + d_ref * b.y,
-    };
-
-    O1 = { ...P_ref };
-    O3 = { ...P_ref };
-    O2 = {
-      x: P_ref.x - (R1 - R2) * b.x,
-      y: P_ref.y - (R1 - R2) * b.y,
-    };
-
-    T1 = {
-      x: O1.x - R1 * n1.x,
-      y: O1.y - R1 * n1.y,
-    };
-
-    T2 = {
-      x: O3.x - R3 * n2.x,
-      y: O3.y - R3 * n2.y,
-    };
-  }
-
-  // Compute compound contact points
-  const u12 = normalize({ x: O2.x - O1.x, y: O2.y - O1.y });
-  C12 = {
-    x: O1.x + u12.x * R1,
-    y: O1.y + u12.y * R1,
-  };
-
-  const u32 = normalize({ x: O2.x - O3.x, y: O2.y - O3.y });
-  C23 = {
-    x: O3.x + u32.x * R3,
-    y: O3.y + u32.y * R3,
-  };
-
-  // Sample curves
-  const arc1_points = sampleArc(O1, R1, T1, C12, isCcw, 15);
-  const arc2_points = sampleArc(O2, R2, C12, C23, isCcw, 15);
-  const arc3_points = sampleArc(O3, R3, C23, T2, isCcw, 15);
-
-  const points = [
-    ...arc1_points,
-    ...arc2_points.slice(1),
-    ...arc3_points.slice(1),
-  ];
-
-  return {
-    O1,
-    O2,
-    O3,
-    T1,
-    C12,
-    C23,
-    T2,
-    points,
-    isCcw,
-  };
-}
+export { solveThreeCenteredCurve } from './threeCenter';
 
 /**
  * Samples points along a Cubic Bezier Curve segment.
@@ -749,25 +555,17 @@ export function generateChannelizingIsland(
 ): Point2D[] {
   const { pStart, pIntersection, pEnd, R2, O1, O2, O3, T1, T2, points, color } = curve;
   
-  const R1 = 3 * R2;
-  const R3 = 3 * R2;
+  const { R1, R3 } = curve;
+  if (!(laneWidth > 0 && laneWidth < Math.min(R1, R2, R3))) return [];
   
   // Find which way is inwards
   const u1 = normalize({ x: pStart.x - pIntersection.x, y: pStart.y - pIntersection.y });
   const u2 = normalize({ x: pEnd.x - pIntersection.x, y: pEnd.y - pIntersection.y });
   const b = normalize({ x: u1.x + u2.x, y: u1.y + u2.y });
-  const isCcw = crossProduct(u1, u2) > 0;
+  const isCcw = crossProduct(u1, u2) < 0;
   
-  // Calculate inner curve radii
-  const r1_offset = R1 - laneWidth;
-  const r2_offset = R2 - laneWidth;
-  const r3_offset = R3 - laneWidth;
-  
-  // If radius becomes too small or negative, cap it
-  const r1_prime = Math.max(0.5, r1_offset);
-  const r2_prime = Math.max(0.5, r2_offset);
-  const r3_prime = Math.max(0.5, r3_offset);
-  
+  const r1_prime = R1 - laneWidth, r2_prime = R2 - laneWidth, r3_prime = R3 - laneWidth;
+
   // Inward offset tangent points
   const n1 = getInwardNormal(u1, b);
   const n2 = getInwardNormal(u2, b);
@@ -824,7 +622,6 @@ export function generateChannelizingIsland(
   return [
     ...curvePoints,
     P_island_corner,
-    T1_offset, // close loop precisely
   ];
 }
 
@@ -933,6 +730,8 @@ export function generateHatchingLines(
  * Helper to get bezier points for any line style element
  */
 export function getLineBezierRepresentation(el: any): { points: Point2D[], cpLeft: Point2D[], cpRight: Point2D[] } | null {
+  // 三心曲線的取樣點不是貝茲錨點，不可拖曳單點破壞相切關係。
+  if (el.type === 'three_center_curve') return null;
   if (el.points && el.points.length > 0) {
     return {
       points: el.points,

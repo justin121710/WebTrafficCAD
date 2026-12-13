@@ -150,6 +150,7 @@ export const MARKING_NAMES: Record<string, string> = {
   red_solid: '禁止臨時停車線（紅實線）',
   yellow_solid: '禁止停車線（黃實線）',
   Sidewalk: '人行道鋪面',
+  refuge: '行人庇護島',
   island: '槽化線',
   channelization: '槽化線',
   grid_box: '網狀線',
@@ -185,6 +186,7 @@ export const LAYERS: Record<string, { name: string; desc: string; color: MarkCol
   reversible_lane: { name: 'MARK-REVERSIBLE', desc: '調撥車道線', color: 'white' },
   red_solid: { name: 'MARK-NO-STOPPING-RED', desc: '禁止臨時停車線', color: 'red' },
   yellow_solid: { name: 'MARK-NO-PARKING-YELLOW', desc: '禁止停車線', color: 'yellow' },
+  refuge: { name: 'PAVE-REFUGE', desc: '行人庇護島', color: 'cyan' },
   island: { name: 'MARK-CHANNELIZATION', desc: '槽化線', color: 'white' },
   grid_box: { name: 'MARK-YELLOW-GRID', desc: '網狀線', color: 'yellow' },
   crosswalk: { name: 'MARK-CROSSWALK', desc: '行人穿越道線', color: 'white' },
@@ -479,6 +481,10 @@ export function getElementPrimitives(el: CadElement, opts: PrimitiveOptions = {}
       const hasBezier = e.cpLeft && e.cpRight && e.cpLeft.length === e.points.length;
       const boundary: Point2D[] = hasBezier ? sampleClosedBezierLoop(e.points, e.cpLeft, e.cpRight, 20) : e.points;
       if (!boundary || boundary.length < 3) break;
+      if (e.refuge) {
+        P.push({ kind: 'poly', pts: boundary, fill: 'gray', stroke: 'cyan', strokeWidth: S.curbLineWidth, layer: L('refuge') });
+        break;
+      }
       const isGrid = e.hatchPattern === 'cross';
       // 槽化線只有白（同向分隔）與黃（對向分隔）兩種；網狀線一律黃色
       const color: MarkColor = isGrid || (e.color && e.color.toLowerCase() !== '#ffffff') ? 'yellow' : 'white';
@@ -670,7 +676,7 @@ export function computeQuantities(elements: CadElement[]) {
     return Math.abs(a) / 2;
   };
   elements.forEach(el => {
-    const key = (el as any).hatchPattern === 'cross' ? 'grid_box' : el.type;
+    const key = el.type === 'island' ? layerKeyOf(el) : el.type;
     if (['guideline', 'sketch_circle', 'measurement', 'angular_dimension', 'text', 'smart_path', 'three_center_curve', 'BuildingLine'].includes(el.type)) return;
     let len = 0, area = 0;
     getElementPrimitives(el, { includeConstruction: false, includeAnnotations: false }).forEach(pr => {
@@ -726,6 +732,7 @@ export function suggestHeading(pt: Point2D, elements: CadElement[], fallbackHead
 /** 物件所屬圖層鍵（圖層面板、顯示切換使用） */
 export function layerKeyOf(el: CadElement): string {
   const t = el.type as string;
+  if (el.type === 'island' && el.refuge) return 'refuge';
   if (t === 'island') return (el as any).hatchPattern === 'cross' ? 'grid_box' : 'island';
   if (t === 'parking_space' || t === 'parking_zone') return 'parking';
   if (t === 'moto_turn_box') return 'moto_box';

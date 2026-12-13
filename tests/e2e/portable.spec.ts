@@ -1,0 +1,36 @@
+import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+
+test('單檔離線版斷網操作、背景裁切、重開 JSON 及三心曲線出圖', async ({ page, context }) => {
+  const issues: string[] = [];
+  page.on('pageerror', err => issues.push(err.message.slice(0,200)));
+  page.on('request', req => { if (/^https?:/.test(req.url())) issues.push(req.url().slice(0,200)); });
+  await context.setOffline(true);
+  const html = await readFile('dist/WebTrafficCAD.html', 'utf8');
+  await page.setContent(html);
+  const button = (name: string) => page.getByRole('button', { name, exact:true });
+  await page.getByText('用車輛軌跡找出庇護島').click();
+  await page.getByRole('button', { name:/軌跡圍合/ }).click();
+  await button('建立庇護島').click();
+  await expect(page.locator('#refuge-checks .refuge-result')).toHaveCount(3);
+  await page.locator('#design-corner').click();
+  await button('加入圖面').click();
+  await page.locator('#menu-file-btn').click();
+  const pending = page.waitForEvent('download');
+  await page.locator('#save-project-btn').click();
+  const buffer = await readFile(await (await pending).path());
+  expect(JSON.parse(buffer.toString()).cad.elements.map((e: { type:string }) => e.type)).toEqual(['island','three_center_curve']);
+  const other = await context.newPage();
+  other.on('pageerror', err => issues.push(err.message.slice(0,200)));
+  other.on('request', req => { if (/^https?:/.test(req.url())) issues.push(req.url().slice(0,200)); });
+  await other.setContent(html);
+  await other.locator('input[accept=".json"]').setInputFiles({ name:'demo.json', mimeType:'application/json',buffer });
+  await expect(other.locator('#app-toast')).toContainText('已開啟專案');
+  await other.locator('#ribbon-tab-output').click();
+  const pendingDxf = other.waitForEvent('download');
+  await other.locator('#export-dxf-btn').click();
+  const dxf = await readFile(await (await pendingDxf).path(),'utf8');
+  expect(dxf).toContain('PAVE-REFUGE');
+  expect(dxf.split('\r\nARC\r\n')).toHaveLength(4);
+  expect(issues).toEqual([]);
+});

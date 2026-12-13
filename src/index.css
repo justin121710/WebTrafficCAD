@@ -190,3 +190,15 @@ input.sim-num { -moz-appearance: textfield; appearance: textfield; }
   #tool-instruction { max-width: min(24rem, calc(100% - 216px)); }
   #smartpath-floating-draw-bar { bottom: 8px !important; }
 }
+
+#ribbon [id^="design-"] { width: auto; padding-inline: 6px; justify-content: flex-start; }
+#ribbon [id^="design-"] .compact-tool-label { display: inline; }
+#ribbon [id^="design-"] svg { color: #82dcd3; }
+@media (max-height: 530px) {
+  #start-drawing { max-height: 85%; overflow-y: auto; }
+}
+#webtrafficcad-app-root:has(#canvas-navigation) #start-drawing { display: none; }
+@media (max-width: 550px) {
+  #webtrafficcad-app-root:has(#start-drawing) #canvas-controls { flex-direction: row; }
+  #start-drawing { z-index: 35; top: 54%; }
+}

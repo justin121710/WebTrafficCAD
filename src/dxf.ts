@@ -7,6 +7,7 @@
  * - 中文以 \U+XXXX 跳脫，避免字碼頁造成亂碼
  */
 import { CadElement, Point2D } from './types';
+import { cornerReport } from './threeCenter';
 import { ACI, LAYERS, Primitive, getElementPrimitives, dashPolyline, primitivesBounds, MarkColor } from './markings';
 
 export interface DxfOptions {
@@ -49,7 +50,17 @@ class DxfWriter {
 export function exportElementsToDXF(elements: CadElement[], options: DxfOptions = {}): string {
   const opts = { includeConstruction: true, includeAnnotations: true, solidFill: true, fontFile: 'kaiu.ttf', ...options };
   const prims: Primitive[] = [];
-  elements.forEach(el => prims.push(...getElementPrimitives(el, opts)));
+  const exactArcs = new Map<Primitive, Primitive[]>();
+  elements.forEach(el => {
+    const shapes = getElementPrimitives(el, opts);
+    prims.push(...shapes);
+    // 用取樣外框估算圖幅。新建三心曲線在 DXF 中保留三段獨立圓弧，順時針時對調端點。
+    if (el.type === 'three_center_curve' && el.angle1 != null && shapes.length) {
+      exactArcs.set(shapes[0], cornerReport(el).arcs.map(a => ({
+        kind: 'arc', c: a.center, r: a.r, a0: a.a0, a1: a.a1, color: 'curve', layer: shapes[0].layer,
+      })));
+    }
+  });
   if (opts.extraPrims) prims.push(...opts.extraPrims);
 
   const usedLayers = new Map<string, number>();
@@ -121,7 +132,7 @@ export function exportElementsToDXF(elements: CadElement[], options: DxfOptions 
     q.forEach((p, i) => { w.pair(10 + i, f(p.x)); w.pair(20 + i, f(p.y)); w.pair(30 + i, '0.0'); });
   };
 
-  prims.forEach(pr => {
+  prims.flatMap(pr => exactArcs.get(pr) ?? [pr]).forEach(pr => {
     switch (pr.kind) {
       case 'line': {
         const pts = pr.closed ? pr.pts : pr.pts;
@@ -161,7 +172,8 @@ export function exportElementsToDXF(elements: CadElement[], options: DxfOptions 
       case 'arc':
         w.pair(0, 'ARC'); w.pair(8, pr.layer);
         w.pair(10, f(pr.c.x)); w.pair(20, f(pr.c.y)); w.pair(30, '0.0'); w.pair(40, f(pr.r));
-        w.pair(50, f((pr.a0 * 180) / Math.PI)); w.pair(51, f((pr.a1 * 180) / Math.PI));
+        w.pair(50, ((pr.a0 * 180 / Math.PI + 360) % 360).toFixed(9));
+        w.pair(51, ((pr.a1 * 180 / Math.PI + 360) % 360).toFixed(9));
         break;
     }
   });

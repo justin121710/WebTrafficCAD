@@ -45,8 +45,7 @@ import {
   getMaxSteerForVehicle,
   getRoadArrowOutlinePoints,
   getArcFromThreePoints,
-  getLineIntersection,
-  solveThreeCenteredCurve
+  getLineIntersection
 } from '../geometry';
 import { arrowData } from '../arrowData';
 import { getElementPrimitives, suggestHeading, getMotoBoxCorners, getParkingSpaceCorners, MARKING_NAMES, PATH_LINE_TYPES, primitivesBounds, roadTextOutline } from '../markings';
@@ -131,7 +130,7 @@ function getElementVertices(el: CadElement): Point2D[] {
     }
     case 'three_center_curve': {
       const tcc = el as ThreeCenterCurveElement;
-      return [tcc.pStart, tcc.pIntersection, tcc.pEnd];
+      return tcc.points;
     }
     case 'island': {
       const isl = el as IslandElement;
@@ -833,6 +832,8 @@ export function getElementBoundingBox(el: any): { minX: number; maxX: number; mi
 }
 
 interface CadCanvasProps {
+  refugeSources?: string[];
+  onDesignPoints: (tool: 'three_center_curve' | 'refuge_area', points: Point2D[]) => void;
   /** 右鍵選單動作 */
   onContextAction?: (action: 'copy' | 'paste' | 'duplicate' | 'transform' | 'rotate90' | 'rotate-90' | 'delete') => void;
   canPaste?: boolean;
@@ -907,6 +908,8 @@ const EDIT_BG = '#1d2127';
 const editA = (a: number) => `rgba(76, 158, 255, ${a})`;
 
 export default function CadCanvas({
+  onDesignPoints,
+  refugeSources,
   onContextAction,
   canPaste = false,
   canvasBackground = '#101216',
@@ -1225,21 +1228,20 @@ export default function CadCanvas({
 
   // Zoom to Fit and Center implementation
   const handleZoomToFit = (targets = elements) => {
-    if (targets.length === 0) {
-      if (canvasRef.current) {
-        setViewport({
-          zoom: 12,
-          panX: 0,
-          panY: 0
-        });
+    let { minX, minY, maxX, maxY } = primitivesBounds(targets.flatMap(el => getElementPrimitives(el)));
+    if (targets === elements && (appMode === 'simulation' || refugeSources || simStore.doc.settings.display.showInCad)) {
+      for (const entry of simStore.getResults()) {
+        if (refugeSources && !refugeSources.includes(entry.key)) continue;
+        for (const { bbox } of entry.result.hulls) {
+          minX = Math.min(minX, bbox.minX); maxX = Math.max(maxX, bbox.maxX);
+          minY = Math.min(minY, bbox.minY); maxY = Math.max(maxY, bbox.maxY);
+        }
       }
+    }
+    if (!Number.isFinite(minX)) {
+      setViewport({ zoom: 12, panX: 0, panY: 0 });
       return;
     }
-
-    // 以實際繪製的幾何計算範圍，所有標線類型（含標字、行穿線、停等區）一致
-    const { minX, minY, maxX, maxY } = primitivesBounds(targets.flatMap(el => getElementPrimitives(el)));
-
-    if (minX === Infinity || minY === Infinity) return;
 
     const cx = (minX + maxX) / 2;
     const cy = (minY + maxY) / 2;
@@ -1291,6 +1293,12 @@ export default function CadCanvas({
     };
   }, []);
 
+  const picking = activeTool === 'three_center_curve' || activeTool === 'refuge_area';
+  const finishBoundary = () => {
+    if (draftPoints.length < 3) return;
+    onDesignPoints('refuge_area', draftPoints);
+    setDraftPoints([]);
+  };
   // Monitor global key down listeners
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1308,6 +1316,11 @@ export default function CadCanvas({
       }
       // 模擬模式的快捷鍵由 App 統一處理
       if (appMode === 'simulation') return;
+      if (activeTool === 'refuge_area' && e.code === 'Enter') {
+        e.preventDefault();
+        finishBoundary();
+        return;
+      }
       if (e.code === 'Enter') {
         if (appMode === 'cad') {
           e.preventDefault();
@@ -1550,8 +1563,8 @@ export default function CadCanvas({
         const curve = el as ThreeCenterCurveElement;
         if (curve) {
           const pointsToSnap = [
-            { pt: curve.pStart, label: 'pStart' },
-            { pt: curve.pEnd, label: 'pEnd' },
+            { pt: curve.C12, label: 'C12' },
+            { pt: curve.C23, label: 'C23' },
             { pt: curve.T1, label: 'T1' },
             { pt: curve.T2, label: 'T2' }
           ];
@@ -1740,7 +1753,7 @@ export default function CadCanvas({
         } else {
           activeWorldPos = { x: p0.x, y: activeWorldPos.y };
         }
-      } else if (activeTool === 'crosswalk' && draftPoints.length > 0) {
+      } else if ((activeTool === 'crosswalk' || picking) && draftPoints.length > 0) {
         const p0 = draftPoints[draftPoints.length - 1];
         const dx = activeWorldPos.x - p0.x;
         const dy = activeWorldPos.y - p0.y;
@@ -2318,6 +2331,11 @@ export default function CadCanvas({
       return;
     }
 
+    if (e.button === 2 && picking) {
+      e.preventDefault();
+      setDraftPoints(prev => prev.slice(0, -1));
+      return;
+    }
     if (e.button === 2) {
       // 沒有進行中的繪製且有選取物件時，開啟右鍵選單
       if (spPoints.length === 0 && draftPoints.length === 0 && onContextAction && appMode === 'cad' && (selectedElement || selectedElementIds.length > 0 || canPaste)) {
@@ -2350,12 +2368,26 @@ export default function CadCanvas({
     if (e.shiftKey) {
       const prev = isLineOrPathTool(activeTool) && spPoints.length > 0
         ? spPoints[spPoints.length - 1]
-        : (activeTool === 'crosswalk' && draftPoints.length > 0 ? draftPoints[draftPoints.length - 1] : null);
+        : ((activeTool === 'crosswalk' || picking) && draftPoints.length > 0 ? draftPoints[draftPoints.length - 1] : null);
       if (prev) {
         clickPt = Math.abs(clickPt.x - prev.x) >= Math.abs(clickPt.y - prev.y)
           ? { x: clickPt.x, y: prev.y }
           : { x: prev.x, y: clickPt.y };
       }
+    }
+
+    if (picking) {
+      setMouseWorld(clickPt);
+      if (activeTool === 'refuge_area' && draftPoints.length >= 3 && distance(clickPt, draftPoints[0]) * viewport.zoom < 8) {
+        finishBoundary();
+        return;
+      }
+      if (draftPoints.length && distance(clickPt, draftPoints[draftPoints.length - 1]) < 1e-6) return;
+      if (activeTool === 'three_center_curve' && draftPoints.length === 2) {
+        onDesignPoints(activeTool, [...draftPoints, clickPt]);
+        setDraftPoints([]);
+      } else setDraftPoints([...draftPoints, clickPt]);
+      return;
     }
 
     if (yieldLineDecisionState) {
@@ -2623,6 +2655,11 @@ export default function CadCanvas({
                 selected = el;
               }
             }
+          }
+        } else if (el.type === 'three_center_curve') {
+          for (let j = 1; j < el.points.length; j++) {
+            const d = projectPointOnSegment(rawClickPt, el.points[j-1], el.points[j]).dist * viewport.zoom;
+            if (d < minDistanceScreen) { selected = el; minDistanceScreen = d; }
           }
         } else if (el.type === 'parking_space') {
           const pk = el as any;
@@ -3646,7 +3683,7 @@ export default function CadCanvas({
           ctx.fill();
         }
 
-        ctx.strokeStyle = EDIT;
+        ctx.strokeStyle = isSelected ? EDIT : '#64c7ed';
         ctx.lineWidth = Math.max(2, zoom * 0.15);
         ctx.lineCap = 'butt';
         ctx.lineJoin = 'miter';
@@ -3658,6 +3695,7 @@ export default function CadCanvas({
         }
         ctx.stroke();
 
+        if (!isSelected) return;
         const t1s = worldToScreen(curve.T1.x, curve.T1.y);
         const t2s = worldToScreen(curve.T2.x, curve.T2.y);
         const c12s = worldToScreen(curve.C12.x, curve.C12.y);
@@ -4420,6 +4458,30 @@ export default function CadCanvas({
         ctx.textBaseline = 'middle';
         ctx.fillText(text, tx, ty);
       }
+      ctx.restore();
+    }
+
+    if (picking && draftPoints.length) {
+      ctx.save();
+      const pts = [...draftPoints, mouseWorld].map(p => worldToScreen(p.x, p.y));
+      ctx.strokeStyle = '#5eead4';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      pts.forEach((p,i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+      if (activeTool === 'refuge_area') {
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(45,212,191,0.15)';
+        ctx.fill();
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#99f6e4';
+      pts.slice(0, -1).forEach((p,i) => {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillText(activeTool === 'three_center_curve' ? ['入口','PI'][i] : String(i+1), p.x + 8, p.y - 8);
+      });
       ctx.restore();
     }
 
@@ -5416,6 +5478,7 @@ export default function CadCanvas({
 
       {/* 軌跡模擬覆蓋層（不攔截滑鼠；CAD 模式下可作為唯讀參考圖層） */}
       <SimulationLayer
+        refugeSources={refugeSources}
         viewport={viewport}
         width={canvasRef.current?.width ?? 0}
         height={canvasRef.current?.height ?? 0}
@@ -5464,6 +5527,11 @@ export default function CadCanvas({
         <button className="touch-control" aria-label="縮小畫布" onClick={() => zoomView(1 / 1.4)}><Minus size={18} /></button>
       </div>
 
+      {picking && !navigating && <div className="absolute bottom-10 left-1/2 -translate-x-1/2 z-20 flex gap-2 p-1 bg-zinc-900 rounded whitespace-nowrap">
+        <button className="px-2 py-2 disabled:opacity-40" disabled={!draftPoints.length} onClick={() => setDraftPoints(prev => prev.slice(0, -1))}>退回一點</button>
+        <button className="px-2 py-2" onClick={() => setActiveTool('select')}>取消</button>
+        {activeTool === 'refuge_area' && <button className="px-3 py-2 rounded bg-teal-200 text-zinc-950 disabled:opacity-40" disabled={draftPoints.length < 3} onClick={finishBoundary}>完成圈選</button>}
+      </div>}
       {/* Floating SmartPath Draw Actions Box */}
       {!navigating && isLineOrPathTool(activeTool) && spPoints.length >= 1 && (
         <div id="smartpath-floating-draw-bar" style={{ bottom: 64 + insets.bottom }} className={`absolute bottom-16 left-1/2 transform -translate-x-1/2 z-25 flex gap-2 p-2 rounded shadow-lg ${
@@ -5541,6 +5609,10 @@ export default function CadCanvas({
               return { name, desc: spCount === 0 ? '點擊量測起點。' : '點擊量測終點。' };
             case 'angular_dimension':
               return { name, desc: ['點擊夾角頂點。', '點擊第一邊上的任一點。', '點擊第二邊上的任一點。'][Math.min(spCount, 2)] };
+            case 'refuge_area':
+              return { name: '庇護島 · 已圈選 ' + draftCount + ' 點', desc: '依順序點選候選範圍的邊界，回到起點或按完成圈選。' };
+            case 'three_center_curve':
+              return { name, desc: ['第 1 點，入口切線上的方向點。','第 2 點，進出兩邊線的延長交點 PI。','第 3 點，出口切線上的方向點。'][draftCount] };
             case 'arc_3point':
               return { name, desc: ['點擊圓弧起點。', '點擊圓弧上任一點。', '點擊圓弧終點。'][Math.min(spCount, 2)] };
             case 'sketch_circle':

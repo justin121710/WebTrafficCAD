@@ -295,6 +295,9 @@ function segVsConvex(a: Pt, b: Pt, hull: Pt[]): { d: number; point: Pt; depth: n
 
 export const CLEARANCE_RANGE = 3;
 
+// 避免公尺座標運算的浮點殘差使臨界淨距在模擬與報表中出現不同判定。接觸一律回報。
+export const clearanceViolation = (d: number, required: number) => d <= 0 || d < required - 1e-8;
+
 export function checkClearance(hulls: Hull[], obstacles: Obstacle[], bufferM: number): { conflicts: Conflict[]; minClearance: number | null } {
   const agg = new Map<string, Conflict>();
   let minClearance: number | null = null;
@@ -313,7 +316,7 @@ export function checkClearance(hulls: Hull[], obstacles: Obstacle[], bufferM: nu
           if (obDepth === 0) obAt = r.point;
         }
         if (r.d === 0 && r.depth > obDepth) { obDepth = r.depth; obAt = r.point; }
-        const violates = ob.kind === 'hard' ? r.d < bufferM || r.d === 0 : r.d === 0;
+        const violates = ob.kind === 'hard' ? clearanceViolation(r.d, bufferM) : r.d === 0;
         if (violates && (firstPose < 0 || h.pose < firstPose)) firstPose = h.pose;
       }
       // 車體頂點落在人行道、槽化島內
@@ -334,7 +337,7 @@ export function checkClearance(hulls: Hull[], obstacles: Obstacle[], bufferM: nu
       minClearance = minClearance === null ? signed : Math.min(minClearance, signed);
     }
     let severity: ConflictSeverity | null = null;
-    if (ob.kind === 'hard') severity = obMin === 0 ? 'intrusion' : obMin < bufferM ? 'clearance' : null;
+    if (ob.kind === 'hard') severity = obMin === 0 ? 'intrusion' : clearanceViolation(obMin, bufferM) ? 'clearance' : null;
     else severity = obMin === 0 ? 'crossing' : null;
     if (!severity || !obAt) continue;
     const key = ob.id;

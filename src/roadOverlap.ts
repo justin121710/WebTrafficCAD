@@ -1,11 +1,12 @@
 import * as clipping from 'polygon-clipping';
 import { LAYERS, Primitive } from './markings';
 import type { RoadOptions } from './templates';
-import type { Point2D } from './types';
+import type { CadElement, Point2D } from './types';
+import { bboxOf, bboxOverlap, cross, distanceToPolygonEdges, pointInPolygon, sub } from './simulation/geom';
 
 const pc = (clipping as typeof clipping & { default?: typeof clipping }).default ?? clipping;
 const checkedLayers = new Set(Object.values(LAYERS)
-  .map(layer => layer.name).filter(name => /^(MARK-|PAVE-)/.test(name)));
+  .map(layer => layer.name).filter(name => /^(MARK-|PAVE-|DESIGN-CURVE$)/.test(name)));
 const tolerance = 1e-6;
 
 type Rect = { left: number; right: number; bottom: number; top: number };
@@ -29,9 +30,33 @@ function clipSegment(a: Point2D, b: Point2D, rect: Rect): Point2D[] | null {
   return [start, end].map(t => ({ x: a.x + t * dx, y: a.y + t * dy }));
 }
 
+// 三心曲線與原兩條直線所圍出的額外路幅可能是凹多邊形。
+// 先在邊界交點切段，再以中點判定落在哪一側，排除沿邊界的共線段。
+function clippedCorner(a: Point2D, b: Point2D, ring: Point2D[]) {
+  const v = sub(b, a);
+  const fractions = [0, 1];
+  ring.forEach((p,i) => {
+    const w = sub(ring[(i + 1) % ring.length], p);
+    const den = cross(v, w);
+    if (Math.abs(den) < 1e-12) return;
+    const t = cross(sub(p, a), w) / den, u = cross(sub(p, a), v) / den;
+    if (t > 0 && t < 1 && u >= -1e-9 && u <= 1 + 1e-9) fractions.push(t);
+  });
+  fractions.sort((x,y) => x-y);
+  const at = (t: number) => ({ x: a.x + t * v.x, y: a.y + t * v.y });
+  const parts: Point2D[][] = [];
+  for (let i = 1; i < fractions.length; i++) {
+    const lo = fractions[i-1], hi = fractions[i];
+    if ((hi - lo) * Math.hypot(v.x, v.y) < tolerance) continue;
+    const mid = at((lo+hi)/2);
+    if (pointInPolygon(mid, ring) && distanceToPolygonEdges(mid, ring) > tolerance) parts.push([at(lo), at(hi)]);
+  }
+  return parts;
+}
+
 /** 以線的中心路徑和面狀標線檢查新路幅，既有虛線的空檔亦視為車道的一部分。 */
 export function roadOverlap(existing: Primitive[], east: RoadOptions, north: RoadOptions,
-  center: Point2D, degrees: number, extension = 0): Primitive[] {
+  center: Point2D, degrees: number, extension = 0, localPlan: CadElement[] = []): Primitive[] {
   const angle = degrees * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
   const local = (p: Point2D) => ({
     x: (p.x - center.x) * c + (p.y - center.y) * s,
@@ -54,12 +79,36 @@ export function roadOverlap(existing: Primitive[], east: RoadOptions, north: Roa
     [leftEnd, -h], [-w, -h], [-w, -y], [w, -y], [w, -h], [x, -h],
     [x, h], [w, h], [w, y], [-w, y], [-w, h], [leftEnd, h],
   ]];
+  const corners = localPlan.flatMap(el => {
+    if (el.type !== 'three_center_curve') return [];
+    const ring = [el.pIntersection, ...el.points];
+    return [{ ring, bounds: bboxOf(ring), polygon: [ring.map((p): clipping.Pair => [p.x,p.y])] }];
+  });
   const result: Primitive[] = [];
   for (const shape of existing) {
     if (!checkedLayers.has(shape.layer) || (shape.kind !== 'line' && shape.kind !== 'poly')) continue;
     const pts = shape.pts.map(local);
     if (pts.length < 2) continue;
     const layer = shape.layer;
+    for (const { ring, bounds, polygon } of corners) {
+      if (!bboxOverlap(bounds, bboxOf(pts))) continue;
+      if (shape.kind === 'poly' && shape.fill) {
+        try {
+          const other = [pts, ...(shape.holes ?? []).map(h => h.map(local))];
+          const parts = pc.intersection(other.map(r => r.map((p): clipping.Pair => [p.x,p.y])), polygon);
+          const convert = (r: clipping.Ring) => r.map(([x,y]) => world({ x,y }));
+          for (const [outer, ...holes] of parts) result.push({ kind: 'poly', pts: convert(outer),
+            holes: holes.map(convert), fill: 'red', stroke: 'red', fillAlpha: 0.6, layer });
+          continue;
+        } catch { /* 自交舊圖面改查外框 */ }
+      }
+      const closed = shape.kind === 'poly' || shape.closed;
+      for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) {
+        for (const part of clippedCorner(pts[i], pts[(i+1) % pts.length], ring)) {
+          result.push({ kind: 'line', pts: part.map(world), layer, color: 'red', width: 0.25, minPx: 5 });
+        }
+      }
+    }
     for (const rect of rectangles) {
       const { left, right, bottom, top } = rect;
       if (pts.every(p => p.x <= left + tolerance) || pts.every(p => p.x >= right - tolerance) ||

@@ -1,3 +1,4 @@
+import { projectError } from './projectCheck';
 /** 優先使用 IndexedDB，寫入失敗時以 localStorage 備援。 */
 const DB_NAME = 'webtrafficcad';
 const STORE = 'autosave';
@@ -64,7 +65,7 @@ export function latestAutosave(...records: unknown[]): AutosaveRecord | null {
   let newest: AutosaveRecord | null = null;
   for (const candidate of records) {
     const rec = candidate as AutosaveRecord | null;
-    if (!Array.isArray(rec?.project?.cad?.elements) || typeof rec?.savedAt !== 'string' ||
+    if (projectError(rec?.project) || typeof rec?.savedAt !== 'string' ||
         !Number.isFinite(Date.parse(rec.savedAt))) continue;
     if (!newest || Date.parse(rec.savedAt) > Date.parse(newest.savedAt)) newest = rec;
   }

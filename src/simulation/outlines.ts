@@ -21,7 +21,14 @@ class OutlineService {
       if (typeof Worker !== 'undefined') {
         this.worker = new Worker(new URL('./envelope.worker.ts', import.meta.url), { type: 'module' });
         this.worker.onmessage = (e: MessageEvent<{ id: number; rings: Rings }>) => this.done(e.data.id, e.data.rings);
-        this.worker.onerror = () => { this.worker = null; };
+        this.worker.onerror = e => {
+          e.preventDefault();
+          this.worker?.terminate();
+          this.worker = null;
+          for (const [id, job] of this.pending) {
+            setTimeout(() => this.done(id, unionPolygons(job.hulls.map(h => h.pts))), 0);
+          }
+        };
       }
     } catch {
       this.worker = null;

@@ -41,12 +41,13 @@ export function buildObstacles(elements: CadElement[], opts: ObstacleOptions): O
           out.push({ id: `${el.id}#${k}`, elementId: el.id, label, kind: 'hard', segs: segsOf(p.pts, true), polygon: p.pts, bbox: bboxOf(p.pts) });
         });
       } else if (t === 'island') {
-        if ((el as any).hatchPattern === 'cross') return; // 網狀線可駛入
+        if (el.type === 'island' && !el.refuge && el.hatchPattern === 'cross') return; // 網狀線可駛入
         const prim = getElementPrimitives(el).find(p => p.kind === 'poly');
         if (!prim || prim.kind !== 'poly' || prim.pts.length < 3) return;
-        const hard = opts.islandIsHard;
+        const refuge = el.type === 'island' && !!el.refuge;
+        const hard = refuge || opts.islandIsHard;
         out.push({
-          id: `${el.id}#0`, elementId: el.id, label: hard ? '槽化島' : '槽化線', kind: hard ? 'hard' : 'soft',
+          id: `${el.id}#0`, elementId: el.id, label: refuge ? '行人庇護島' : hard ? '槽化島' : '槽化線', kind: hard ? 'hard' : 'soft',
           segs: segsOf(prim.pts, true), polygon: hard ? prim.pts : undefined, bbox: bboxOf(prim.pts),
         });
       } else if (SOFT_LINE_TYPES.has(t)) {

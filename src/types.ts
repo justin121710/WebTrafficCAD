@@ -24,6 +24,8 @@ export type CadTool =
   | 'road_arrow'      // Road markings direction arrows
   | 'measurement'     // Distance measuring tool
   | 'angular_dimension' // Angle dimensioning tool
+  | 'refuge_area'
+  | 'three_center_curve'
   | 'arc_3point'       // 3-point arc drawing tool
   | 'red_solid'        // 禁止臨時停車線（紅實線）
   | 'yellow_solid'     // 禁止停車線（黃實線）
@@ -73,6 +75,8 @@ export interface ThreeCenterCurveElement extends BaseElement {
   R1: number; // Transition radius 1 (usually 3 * R2)
   R3: number; // Transition radius 3 (usually 3 * R2)
   
+  angle1?: number; // 入口圓心角（度）
+  angle3?: number; // 出口圓心角（度）
   // Output coordinates
   O1: Point2D; // Center of Arc 1
   O2: Point2D; // Center of Arc 2
@@ -88,6 +92,7 @@ export interface ThreeCenterCurveElement extends BaseElement {
 
 export interface IslandElement extends BaseElement {
   type: 'island';
+  refuge?: { clearance: number; radius?: number; sources: string[]; sourceKeys?: string[] };
   outerCurveId?: string; // Associated three center curve
   points: Point2D[]; // Polygon vertices
   cpLeft?: Point2D[];

@@ -57,3 +57,16 @@ test('延伸段納入檢查，四個旋轉路端在接縫處不誤報', () => {
     assert.equal(checkGap(72).length, 1);
   }
 });
+
+test('三心曲線內側新增路幅會檢出舊標線與庇護島，弧外空地不誤報', () => {
+  const plan = buildCrossroadTemplate({ ...defaultRoad, corner: { R1:30,R2:10,R3:30,angle1:15,angle3:15 } });
+  const patch: Primitive = { kind:'poly', layer:LAYERS.refuge.name, fill:'gray',
+    pts:[{x:8,y:8},{x:9,y:8},{x:9,y:9},{x:8,y:9}] };
+  const shapes = [patch, line(8,8,12,12),line(17,17,20,20)];
+  assert.equal(check(shapes).length,0);
+  const overlaps = roadOverlap(shapes,defaultRoad,defaultRoad,origin,0,0,plan);
+  assert.equal(overlaps.filter(p => p.kind === 'poly').length,1);
+  const lines = overlaps.filter(p => p.kind === 'line');
+  assert.equal(lines.length,1);
+  assert.ok(lines[0].pts[1].x > 9 && lines[0].pts[1].x < 12);
+});

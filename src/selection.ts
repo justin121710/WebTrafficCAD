@@ -5,7 +5,7 @@ const arrowNames = { straight: '直行', left: '左轉', right: '右轉', straig
 
 export function selectionType(el: CadElement) {
   if (el.type === 'road_arrow') return 'road_arrow-' + el.arrowType;
-  if (el.type === 'island' && el.hatchPattern === 'cross') return 'grid_box';
+  if (el.type === 'island') return layerKeyOf(el);
   if ('isLeftTurnGuide' in el && el.isLeftTurnGuide) return el.type + '-turn';
   return el.type;
 }

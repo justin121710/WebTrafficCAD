@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildCrossroadTemplate, defaultRoad, RoadOptions, validRoad } from '../templates';
+import { templateCorner, buildCrossroadTemplate, defaultRoad, RoadOptions, validRoad } from '../templates';
 import { CadElement } from '../types';
 import { besideDrawing, drawingShapes, placeDrawing } from '../placement';
 import { roadOverlap } from '../roadOverlap';
 import { updateQuantities, Quantities } from '../quantityComparison';
+import { defaultCorner, type CornerParameters } from '../threeCenter';
+import { CornerFields } from './CornerDesigner';
 import { presetSettings, type IntersectionPreset, type IntersectionSettings } from '../intersectionPresets';
 import { IntersectionPresets } from './IntersectionPresets';
 import { QuantityComparison } from './QuantityComparison';
@@ -72,6 +74,7 @@ export function IntersectionDesigner({ presets, onPresetsChange, elements, hidde
   const [north, setNorth] = useState(defaultRoad);
   const [linked, setLinked] = useState(true);
   const [options, setOptions] = useState({ motoBox: true, arrows: true, title: true });
+  const [corner, setCorner] = useState<CornerParameters | undefined>();
   const [confirm, setConfirm] = useState(false);
 
   const count = elements.length;
@@ -91,9 +94,10 @@ export function IntersectionDesigner({ presets, onPresetsChange, elements, hidde
     const joined = new Set(source?.lines.map(el => el.id));
     return drawingShapes(elements.filter(el => !joined.has(el.id)));
   }, [append, elements, source]);
-  const base = useMemo(() => validRoad(east) && validRoad(vertical)
-    ? buildCrossroadTemplate({ ...east, northSouth: vertical, ...options }) : null,
-    [east, vertical, options]);
+  const dimensions = useMemo(() => ({ ...east, northSouth: vertical, ...options, corner }), [east, vertical, options, corner]);
+  const { error: cornerWarning, report } = useMemo(() => templateCorner(dimensions), [dimensions]);
+  const base = useMemo(() => validRoad(east) && validRoad(vertical) && !cornerWarning
+    ? buildCrossroadTemplate(dimensions) : null, [east, vertical, dimensions, cornerWarning]);
 
   const connection = useMemo(() => source && base ? connectRoad(source, base, gap) : null, [source, base, gap]);
   const rotated = useMemo(() => !source && base && Math.abs(degrees) <= 360
@@ -105,8 +109,8 @@ export function IntersectionDesigner({ presets, onPresetsChange, elements, hidde
     ? placeDrawing(rotated, center, 0) : null, [rotated, center, source, connection]);
 
   const overlaps = useMemo(() => plan && existing.length
-    ? roadOverlap(existing, east, vertical, center, connection?.degrees ?? degrees, source ? gap : 0)
-    : empty, [plan, existing, east, vertical, center, connection, degrees, source, gap]);
+    ? roadOverlap(existing, east, vertical, center, connection?.degrees ?? degrees, source ? gap : 0, base ?? [])
+    : empty, [plan, existing, east, vertical, center, connection, degrees, source, gap, base]);
 
   const [showQuantities, setShowQuantities] = useState(false);
   const calculate = useMemo(() => (items: CadElement[]) =>
@@ -117,7 +121,7 @@ export function IntersectionDesigner({ presets, onPresetsChange, elements, hidde
     const added = calculate(plan);
     return append ? updateQuantities(original, source ? calculate(source.lines) : [], added) : added;
   }, [showQuantities, plan, calculate, append, original, source]);
-  const settings = { customEast, north, linked, options, append, automatic, manual, degrees, roadId, gap };
+  const settings: IntersectionSettings = { customEast, north, linked, options, corner, append, automatic, manual, degrees, roadId, gap };
   const [pinned, setPinned] = useState<{ settings: typeof settings; rows: Quantities; name: 'A' | 'B' } | null>(null);
   function pinOrSwap() {
     setPinned({ settings, rows: current, name: pinned?.name === 'A' ? 'B' : 'A' });
@@ -138,6 +142,7 @@ export function IntersectionDesigner({ presets, onPresetsChange, elements, hidde
     setNorth(saved.north);
     setLinked(saved.linked);
     setOptions(saved.options);
+    setCorner(saved.corner);
     setAppend(saved.append);
     setAutomatic(saved.automatic);
     setManual(saved.manual);
@@ -189,6 +194,19 @@ export function IntersectionDesigner({ presets, onPresetsChange, elements, hidde
               <label key={key} className="flex items-center gap-1.5">
                 <input type="checkbox" checked={options[key]} onChange={e => setOptions({ ...options, [key]: e.target.checked })} />{label}
               </label>)}
+          </div>
+          <div className="border-t border-white/10 pt-4 space-y-3">
+            <label className="flex items-center gap-2 font-semibold">
+              <input type="checkbox" checked={!!corner} onChange={e => setCorner(e.target.checked ? defaultCorner : undefined)} />
+              四角套用三心曲線
+            </label>
+            {corner && <>
+              <CornerFields value={corner} change={setCorner} turn={90} />
+              {report && <p className="text-sky-200 leading-relaxed">
+                每角弧長 {report.total.toFixed(3)} m　切距 {report.t1.toFixed(3)} / {report.t2.toFixed(3)} m<br/>
+                行穿線從較遠切點以外起算，停止線與指向線隨之調整。路段終點不變。
+              </p>}
+            </>}
           </div>
           <div className="border-t border-white/10 pt-4 space-y-3">
             {!!count && <div className="flex gap-5">
@@ -253,7 +271,7 @@ export function IntersectionDesigner({ presets, onPresetsChange, elements, hidde
             <div aria-live="polite" className="text-center py-3 border-t border-white/10">
               東西向寬 {+(2 * east.lanes * east.laneWidth).toFixed(3)} m　南北向寬 {+(2 * vertical.lanes * vertical.laneWidth).toFixed(3)} m　{source ? `新增 ${plan.length - source.lines.length} 個物件` : `${plan.length} 個物件`}
             </div>
-          </> : <p role="alert" className="aspect-square grid place-items-center text-red-300 p-6">請檢查道路尺寸、車道數與加長距離。中心座標限 ±10,000,000 m，角度限 ±360°。</p>}
+          </> : <p role="alert" className="aspect-square grid place-items-center text-red-300 p-6">{cornerWarning || '請檢查道路尺寸、車道數與加長距離。中心座標限 ±10,000,000 m，角度限 ±360°。'}</p>}
         </div>
       </div>
       <footer className="flex flex-wrap gap-3 items-center justify-end border-t border-white/10 px-5 py-3">

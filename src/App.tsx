@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { CadElement, CadTool, IslandElement, TextElement } from './types';
+import { CadElement, CadTool, IslandElement, TextElement, ThreeCenterCurveElement } from './types';
 import { 
   calculateWidening, 
   generateChannelizingIsland, 
@@ -18,7 +18,7 @@ import {
 import { simStore, useSimStore } from './simulation/store';
 import { buildObstacles } from './simulation/obstacles';
 import { loadSimulation, serializeSimulation } from './simulation/persist';
-import { emptyDoc } from './simulation/model';
+import { emptyDoc, newId } from './simulation/model';
 import { cadMinPathRadius, CAD_VEHICLE_MAP, CadDesignVehicle } from './simulation/vehicles';
 import SimPanel from './simulation/ui/SimPanel';
 import { getSimulationPrimitives, simulationLegend, exportableEntries } from './simulation/exportPrims';
@@ -36,6 +36,12 @@ import { exportElementsToDXF } from './dxf';
 import { renderElementsToPng } from './exportPng';
 import { computeQuantities, layerKeyOf, MARKING_NAMES } from './markings';
 import { readPresets, type IntersectionPreset } from './intersectionPresets';
+import { projectError } from './projectCheck';
+import { refugeExample } from './designExample';
+import { StartDrawing } from './ui/StartDrawing';
+import { CornerDesigner, newCorner, type CornerDraft } from './ui/CornerDesigner';
+import { placementFromPoints } from './threeCenter';
+import { RefugeDesigner, type RefugeDraft } from './ui/RefugeDesigner';
 import { IntersectionDesigner } from './ui/IntersectionDesigner';
 import { saveAutosave, loadAutosave, clearAutosave, type AutosaveRecord, type SaveResult } from './autosave';
 import { TOOL_CATEGORIES, ALL_TOOLS } from './ui/toolCatalog';
@@ -44,7 +50,7 @@ import { LayerPanel, ExportLayerPicker, QuantityPanel, ArrowTypeBar, ConfirmDial
 import logoUrl from './assets/logo.svg';
 import { PaletteName } from './renderPrimitives';
 import { SheetSize, SheetOrientation, STANDARD_SCALES } from './sheet';
-import { Info, ListFilter, PanelRight, CheckCircle2, AlertTriangle, Move, RotateCcw, RotateCw, Image as ImageIcon, Upload, Trash2, Ruler, X, MousePointer2, Copy, ClipboardPaste, CopyPlus, Maximize, FileCode2, Table, Download, ChevronUp, ChevronDown } from 'lucide-react';
+import { CornerDownRight, Shield, Waypoints, Info, ListFilter, PanelRight, CheckCircle2, AlertTriangle, Move, RotateCcw, RotateCw, Image as ImageIcon, Upload, Trash2, Ruler, X, MousePointer2, Copy, ClipboardPaste, CopyPlus, Maximize, FileCode2, Table, Download, ChevronUp, ChevronDown } from 'lucide-react';
 
 /** 匯出設定（含圖框資料），存在瀏覽器以便下次沿用 */
 interface ExportOptions {
@@ -417,8 +423,10 @@ export default function App() {
   };
 
   const [presets, setPresets] = useState<IntersectionPreset[]>([]);
+  const [startHidden, setStartHidden] = useState(false);
   const [designing, setDesigning] = useState(false);
   const applyIntersection = (plan: CadElement[], append: boolean) => {
+    setStartHidden(true);
     if (append) {
       addAndSelect(plan);
     } else {
@@ -434,49 +442,23 @@ export default function App() {
     showToast('已建立十字路口，可逐項編輯標線。', 'success');
   };
 
-  // Generate channelizing island automatically from selected curve or smart paths
-  const handleGenerateIslandFromCurve = (curve: any) => {
+  const handleGenerateIslandFromCurve = (curve: ThreeCenterCurveElement) => {
+    const laneWidth = calculateWidening(curve.R2, designVehicle);
+    const points = generateChannelizingIsland(curve, laneWidth);
+    if (points.length < 3) {
+      showToast('建議路幅已達主半徑，無法向內偏移。請調整半徑。', 'error');
+      return;
+    }
+    const island: IslandElement = { id: 'island-of-' + curve.id, type: 'island', outerCurveId: curve.id,
+      points, hasHatching: true, laneWidth, designVehicle };
     saveHistory(elements);
-    const laneWidth = calculateWidening(R2, designVehicle);
-    // Since we upgraded curves to Bezier points, generate the inner polygon from sampled points
-    let refPoints: any[] = [];
-    if (curve.points) {
-      refPoints = curve.points;
-    } else if (curve.pStart && curve.pEnd) {
-      refPoints = [curve.pStart, curve.pIntersection, curve.pEnd];
-    }
-    
-    if (refPoints.length < 2) return;
-
-    // Approximated island offsets: shifted inwards relative to bounding logic
-    const islandPoints = refPoints.map((pt: any) => ({
-      x: pt.x + (pt.y > 0 ? 0.3 * laneWidth : -0.3 * laneWidth),
-      y: pt.y + (pt.x > 0 ? -0.3 * laneWidth : 0.3 * laneWidth)
-    }));
-
-    if (islandPoints && islandPoints.length > 0) {
-      const existingId = `island-of-${curve.id}`;
-      const newIsland: IslandElement = {
-        id: existingId,
-        type: 'island',
-        outerCurveId: curve.id,
-        points: islandPoints,
-        hasHatching: true,
-        laneWidth,
-        designVehicle
-      };
-
-      setElements(prev => {
-        const filtered = prev.filter(el => el.id !== existingId);
-        return [...filtered, newIsland];
-      });
-      setSelectedElement(newIsland);
-    }
+    setElements(prev => [...prev.filter(el => el.id !== island.id), island]);
+    selectItems([island]);
   };
 
   // 專案快照（存檔、自動儲存共用）
   const buildProjectData = () => ({
-    version: '1.2.0',
+    version: '1.3.0',
     appMode,
     projectName,
     cad: {
@@ -504,9 +486,14 @@ export default function App() {
 
   // 套用專案資料（開啟檔案、還原自動儲存共用）；回傳是否成功
   const applyProjectData = (json: any): boolean => {
-    if (!json || !json.cad || !Array.isArray(json.cad.elements)) return false;
+    if (projectError(json)) return false;
+    const simulation = json.simulation ? loadSimulation(json.simulation) : emptyDoc();
+    setActiveTool('select');
+    setStartHidden(true);
+    pickingCorner.current = null;
+    pickingRefuge.current = null;
     skipDirtyRef.current = true;
-    if (json.appMode) setAppMode(json.appMode);
+    setAppMode(json.appMode === 'simulation' ? 'simulation' : 'cad');
     setProjectName(typeof json.projectName === 'string' ? json.projectName : '未命名路口配置');
     setElements(json.cad.elements);
     setPresets(readPresets(json.cad.intersectionPresets));
@@ -517,7 +504,7 @@ export default function App() {
     setBgImage(json.bgImage ?? null);
 
     // 模擬軌跡：新版直接驗證，舊版（像素座標）自動轉換
-    simStore.load(json.simulation ? loadSimulation(json.simulation) : emptyDoc());
+    simStore.load(simulation);
 
     if (json.settings) {
       const st = json.settings;
@@ -570,17 +557,26 @@ export default function App() {
     reader.onload = (e) => {
       try {
         const json = JSON.parse(e.target?.result as string);
-        if (!applyProjectData(json)) {
-          showToast('不是有效的專案檔。', 'error');
+        const problem = projectError(json);
+        if (problem) {
+          showToast(problem + ' 已保留目前圖面。', 'error');
           return;
         }
-        setIsDirty(false);
-        showToast('已開啟專案。', 'success');
+        const replace = () => {
+          if (!applyProjectData(json)) return;
+          setIsDirty(false);
+          setAutosaveOffer(null);
+          showToast('已開啟專案。', 'success');
+        };
+        if (isDirty || autosaveOffer) {
+          setConfirmDialog({ title: '開啟其他專案？', message: '目前的變更或待還原的暫存將被取代。若需要保留，請先取消並下載專案。', confirmLabel: '取代並開啟', onConfirm: replace });
+        } else replace();
       } catch (err) {
         console.error(err);
         showToast('無法讀取這個檔案，請選擇 WebTrafficCAD 的 JSON 專案檔。', 'error');
       }
     };
+    reader.onerror = () => showToast('無法讀取檔案。已保留目前圖面。', 'error');
     reader.readAsText(file);
     event.target.value = '';
   };
@@ -847,11 +843,12 @@ export default function App() {
     () => (exportOptions.excludedLayers.length ? visibleElements.filter(el => !exportOptions.excludedLayers.includes(layerKeyOf(el))) : visibleElements),
     [visibleElements, exportOptions.excludedLayers]
   );
-  // 模擬淨距檢核的障礙物：只取畫面上可見的物件
+  // 隱藏庇護島僅影響出圖與顯示，實體島仍參與軌跡檢核。
   const islandIsHard = sim.doc.settings.islandIsHard;
   useEffect(() => {
-    simStore.setObstacles(buildObstacles(visibleElements, { islandIsHard }));
-  }, [visibleElements, islandIsHard]);
+    const physical = elements.filter(el => el.type === 'island' && el.refuge && hiddenLayers.includes('refuge'));
+    simStore.setObstacles(buildObstacles([...visibleElements, ...physical], { islandIsHard }));
+  }, [elements, hiddenLayers, visibleElements, islandIsHard]);
 
   const toggleLayer = (key: string) => {
     setHiddenLayers(prev => (prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]));
@@ -942,9 +939,45 @@ export default function App() {
     }
   }, []);
 
+  const [corner, setCorner] = useState<CornerDraft | null>(null);
+  const [refuge, setRefuge] = useState<RefugeDraft | null>(null);
+  const pickingCorner = useRef<CornerDraft | null>(null);
+  const pickingRefuge = useRef<RefugeDraft | null>(null);
+  const openRefuge = (sample = false) => {
+    if (appMode !== 'cad') handleModeChange('cad');
+    const example = sample ? refugeExample() : null;
+    if (example) {
+      setStartHidden(true);
+      setProjectName('庇護島掃掠練習');
+      simStore.load(example.doc);
+      setSimDocVersion(v => v + 1);
+      setFitRequest(n => n + 1);
+    }
+    const entries = exportableEntries(simStore);
+    setRefuge({ entries, selected: entries.map(e => e.key), boundary: example?.boundary ?? [], clearance: sim.doc.settings.bufferM,
+      hidden: sim.doc.paths.length - new Set(entries.map(e => e.pathId)).size, example: sample });
+  };
+  const applyDesign = (el: CadElement, edit = false) => {
+    if (edit) { saveHistory(elements); handleUpdateElement(el); }
+    else handleAddElement(el);
+    selectItems([el], true);
+    setHiddenLayers(prev => prev.filter(key => key !== layerKeyOf(el)));
+    setDrawer(false);
+  };
+
   const canvasAreaEl = (
         <div className="flex-1 h-full min-w-0 relative flex flex-col">
           <CadCanvas
+            refugeSources={activeTool === 'refuge_area' ? pickingRefuge.current?.selected : undefined}
+            onDesignPoints={(tool, pts) => {
+              setActiveTool('select');
+              if (tool === 'three_center_curve' && pickingCorner.current) {
+                const p = placementFromPoints(pts[0], pts[1], pts[2]);
+                setCorner({ ...pickingCorner.current, placement: { ...p, heading: +p.heading.toFixed(8), turn: +p.turn.toFixed(8) } });
+              } else if (tool === 'refuge_area' && pickingRefuge.current) {
+                setRefuge({ ...pickingRefuge.current, boundary: pts });
+              }
+            }}
             onContextAction={handleContextAction}
             canPaste={canPaste}
             canvasBackground="#1d2127"
@@ -989,7 +1022,8 @@ export default function App() {
         </div>
   );
   const propsPanelEl = (
-              <PropsPanel 
+              <PropsPanel
+                projectName={projectName}
                 selectedElement={selectedElement}
                 R2={R2}
                 setR2={setR2}
@@ -1000,6 +1034,15 @@ export default function App() {
                 onDeleteElement={handleDeleteElement}
                 onAddElement={(el) => { handleAddElement(el); setSelectedElement(el); }}
                 onGenerateIslandFromCurve={handleGenerateIslandFromCurve}
+                onReviewPath={(pathId, vehicleId) => {
+                  setDrawer(false);
+                  handleModeChange('simulation');
+                  simStore.selectPath(pathId);
+                  simStore.setUi({ activeVehicleId: vehicleId, rightTab: 'result' });
+                  if (narrow) setDrawer(true);
+                  else setPanelHidden(false);
+                }}
+                onEditCorner={el => { setDrawer(false); setCorner(newCorner(el)); }}
                 onSimulatePath={handleSimulateSmartPath}
                 onSaveHistory={handleSaveHistoryBeforeDrag}
                 selectedAnchorIndices={selectedAnchorIndices}
@@ -1229,6 +1272,11 @@ export default function App() {
         <RibbonButton icon={<Maximize />} label="縮放選取" title="縮放至選取範圍" disabled={!hasSelection} onClick={() => setFitSelection(getSelectedElements())} />
         <RibbonButton icon={<Move />} label="精確變換" title="位移、旋轉或等距複製" disabled={!hasSelection} onClick={() => handleContextAction('transform')} />
       </RibbonGroup>
+      <RibbonGroup title="路口設計">
+        <RibbonButton id="design-intersection" label="十字路口" icon={<Waypoints />} onClick={() => setDesigning(true)} />
+        <RibbonButton id="design-corner" label="三心曲線" icon={<CornerDownRight />} active={activeTool === 'three_center_curve'} onClick={() => setCorner(newCorner())} />
+        <RibbonButton id="design-refuge" label="庇護島" title="依車輛軌跡圈選未掃掠範圍" icon={<Shield />} active={activeTool === 'refuge_area'} onClick={() => openRefuge()} />
+      </RibbonGroup>
       {TOOL_CATEGORIES.map(cat => (
         <RibbonGroup key={cat.key} title={cat.title}>
           {cat.tools.map(t => (
@@ -1249,6 +1297,9 @@ export default function App() {
     <>
       <RibbonGroup title="選取">
         <RibbonBigButton id="sim-tool-select" icon={selectIcon} label="選取" active={simTool === 'select'} onClick={() => simStore.setTool('select')} title={SIM_SELECT_DEF.desc} />
+      </RibbonGroup>
+      <RibbonGroup title="道路設計">
+        <RibbonButton label="庇護島" icon={<Shield />} onClick={() => openRefuge()} disabled={!!sim.draft} title="依完成的路徑在 CAD 圖面建立庇護島" />
       </RibbonGroup>
       <RibbonGroup title="繪製車輛軌跡">
         {SIM_TOOLS.map(t => (
@@ -1397,7 +1448,7 @@ export default function App() {
   const selectionLabel = selectedElementIds.length > 1
     ? `${selectedElementIds.length} 個物件`
     : selectedElement
-      ? `${MARKING_NAMES[(selectedElement as any).hatchPattern === 'cross' ? 'grid_box' : selectedElement.type] || selectedElement.type}（1）`
+      ? `${MARKING_NAMES[selectedElement.type === 'island' ? layerKeyOf(selectedElement) : selectedElement.type] || selectedElement.type}（1）`
       : hasToolConfig && toolDef ? `${toolDef.label}：放置參數` : '未選取物件';
   const rightPanel = isCad ? (
     <div id="right-property-panel" className="w-[300px] shrink-0 h-full flex flex-col min-h-0" style={{ background: 'var(--ui-surface)', borderLeft: '1px solid var(--ui-border)' }}>
@@ -1490,11 +1541,9 @@ export default function App() {
         <div className="flex-1 min-w-0 h-full relative flex">
           {canvasAreaEl}
           {arrowBar}
-          {isCad && !elements.length && !bgImage && !sim.doc.paths.length && activeTool === 'select' && (
-            <button onClick={() => setDesigning(true)}
-              className="absolute bottom-6 left-1/2 -translate-x-1/2 rounded border border-white/20 bg-[#292f38] px-4 py-2 shadow-lg hover:bg-[#38414d] whitespace-nowrap">
-              ＋ 設計十字路口
-            </button>
+          {isCad && !startHidden && autosaveReady && !autosaveOffer && !presets.length && !elements.length && !bgImage && !sim.doc.paths.length && activeTool === 'select' && (
+            <StartDrawing create={() => setDesigning(true)} dismiss={() => setStartHidden(true)}
+              open={() => fileInputRef.current?.click()} sample={() => openRefuge(true)} />
           )}
         </div>
         {panelOpen && !narrow && rightPanel}
@@ -1519,6 +1568,31 @@ export default function App() {
         onClose={() => setQuickSelect(false)} onApply={selectItems} />}
       {!!transformItems.length && <TransformDialog items={transformItems} center={selectionCenter(transformItems)}
         onClose={() => setTransformItems([])} onApply={applyTransform} />}
+      {corner && <CornerDesigner initial={corner} onClose={() => setCorner(null)}
+        onPick={draft => {
+          pickingCorner.current = draft;
+          setCorner(null);
+          selectItems([]);
+          setActiveTool('three_center_curve');
+        }}
+        onApply={el => {
+          applyDesign({ ...el, id: el.id || newId('curve') }, !!el.id);
+          setCorner(null);
+        }}
+        onExport={csv => downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${projectFileBase()}_三心曲線.csv`)} />}
+      {refuge && <RefugeDesigner initial={refuge} onClose={() => setRefuge(null)}
+        onSim={() => { setRefuge(null); handleModeChange('simulation'); }}
+        onDraw={draft => {
+          pickingRefuge.current = draft;
+          setRefuge(null);
+          selectItems([]);
+          setActiveTool('refuge_area');
+        }}
+        onApply={island => {
+          applyDesign(island);
+          if (!sim.doc.settings.display.showInCad) simStore.setDisplay({ showInCad: true });
+          setRefuge(null);
+        }} />}
       {designing && <IntersectionDesigner presets={presets} onPresetsChange={setPresets} elements={elements} hiddenLayers={hiddenLayers}
         onExport={csv => downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${projectFileBase()}_方案比較.csv`)}
         onClose={() => setDesigning(false)} onApply={applyIntersection} />}

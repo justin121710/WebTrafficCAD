@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
-import { MARKING_SPEC, MARKING_NAMES, LAYERS, layerKeyOf, getMotoBoxCorners } from '../markings';
+import { cornerReport } from '../threeCenter';
+import { RefugeChecks } from '../ui/RefugeChecks';
+import { areaOf } from '../refuge';
+import { getElementPrimitives, MARKING_SPEC, MARKING_NAMES, LAYERS, layerKeyOf, getMotoBoxCorners } from '../markings';
 import { CadDesignVehicle, cadVehicle, cadMinPathRadius } from '../simulation/vehicles';
 import { CadElement, ThreeCenterCurveElement, IslandElement, TextElement, Point2D } from '../types';
 import { calculateWidening, distance, sampleCubicBezier, getMaxSteeringAngleForPath, generateParkingZoneSlots, offsetSegment, getPathOffsetCurves } from '../geometry';
@@ -154,6 +157,7 @@ const SLOT_TYPES: ['car' | 'motorcycle', string][] = [['car', '汽車 2.5×5.5']
 const slotPreset = (t: 'car' | 'motorcycle') => (t === 'car' ? { slotType: 'car', width: 2.5, length: 5.5 } : { slotType: 'motorcycle', width: 0.8, length: 2.0 });
 
 interface PropsPanelProps {
+  projectName: string;
   selectedElement: CadElement | null;
   R2: number;
   setR2: (r: number) => void;
@@ -162,7 +166,9 @@ interface PropsPanelProps {
   onUpdateElement: (el: CadElement) => void;
   onFlip: (type: 'road_arrow' | 'road_text') => void;
   onDeleteElement: (id: string) => void;
-  onGenerateIslandFromCurve: (curve: any) => void;
+  onGenerateIslandFromCurve: (curve: ThreeCenterCurveElement) => void;
+  onReviewPath: (pathId: string, vehicleId: string) => void;
+  onEditCorner: (curve: ThreeCenterCurveElement) => void;
   /** 將車輛軌跡標線送到軌跡模擬做完整檢核 */
   onSimulatePath?: (el: any) => void;
   onAddElement?: (el: CadElement) => void;
@@ -186,6 +192,8 @@ export default function PropsPanel({
   onFlip,
   onDeleteElement,
   onGenerateIslandFromCurve,
+  onEditCorner,
+  projectName, onReviewPath,
   onSimulatePath,
   onAddElement,
   onSaveHistory,
@@ -455,13 +463,17 @@ export default function PropsPanel({
 
       case 'three_center_curve': {
         const curve = el as ThreeCenterCurveElement;
+        const report = cornerReport(curve);
         return (
           <>
             <Section title="三心曲線">
               <Row label="主半徑 R2"><Val>{m(curve.R2, 1)}</Val></Row>
               <Row label="漸變 R1"><Val>{m(curve.R1, 1)}</Val></Row>
               <Row label="漸變 R3"><Val>{m(curve.R3, 1)}</Val></Row>
-              <Row label="取樣點"><Val>{curve.points.length}</Val></Row>
+              <Row label="轉向角"><Val>{report.left ? '左轉' : '右轉'} {+report.turn.toFixed(4)}°</Val></Row>
+              <Row label="總弧長"><Val>{m(report.total, 3)}</Val></Row>
+              <Row label="切距（進／出）"><Val>{report.t1.toFixed(3)} / {report.t2.toFixed(3)} m</Val></Row>
+              <Actions><Btn primary id="edit-corner" onClick={() => onEditCorner(curve)}>編輯三心曲線與計算表</Btn></Actions>
             </Section>
             <Section title="導流路幅">
               <Row label="設計車種"><Val>{DESIGN_VEHICLE_LABELS[designVehicle]}</Val></Row>
@@ -469,7 +481,7 @@ export default function PropsPanel({
               <Note>加寬值取自內建參考表，送審前請依《公路路線設計規範》或《市區道路及附屬工程設計規範》核對。</Note>
             </Section>
             <Actions>
-              <Btn primary id="btn-offset-island" onClick={() => { onSaveHistory?.(); onGenerateIslandFromCurve(curve); }}>產生導流島</Btn>
+              <Btn primary id="btn-offset-island" onClick={() => onGenerateIslandFromCurve(curve)}>產生導流島</Btn>
               {del()}
             </Actions>
           </>
@@ -478,6 +490,22 @@ export default function PropsPanel({
 
       case 'island': {
         const island = el as IslandElement;
+        if (island.refuge) {
+          const poly = getElementPrimitives(island).find(pr => pr.kind === 'poly');
+          return <>
+            <Section title="行人庇護島">
+              {layerRow(el)}
+              <Row label="面積"><Val>{areaOf(poly?.pts ?? island.points).toFixed(3)} m²</Val></Row>
+              {!!island.refuge.radius && <Row label="圓角上限"><Val>{m(island.refuge.radius, 3)}</Val></Row>}
+              <Row label="建立時淨距"><Val>{m(island.refuge.clearance, 3)}</Val></Row>
+              <Row label="節點數"><Val>{island.points.length}</Val></Row>
+              <Note>{island.refuge.sources.join('、')}</Note>
+              <Note>島體隱藏後仍參與檢核，輪廓不隨軌跡自動改變。</Note>
+              <RefugeChecks projectName={projectName} island={island} review={onReviewPath}/>
+            </Section>
+            <Actions>{del()}</Actions>
+          </>;
+        }
         const isGrid = island.hatchPattern === 'cross';
         return (
           <>

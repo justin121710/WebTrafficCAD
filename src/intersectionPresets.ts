@@ -1,10 +1,12 @@
-import { type RoadOptions, validRoad } from './templates';
+import type { CornerParameters } from './threeCenter';
+import { type RoadOptions, validRoad, templateCorner } from './templates';
 import type { Point2D } from './types';
 
 export interface IntersectionSettings {
   customEast: RoadOptions;
   north: RoadOptions;
   linked: boolean;
+  corner?: CornerParameters;
   options: { motoBox: boolean; arrows: boolean; title: boolean };
   append: boolean;
   automatic: boolean;
@@ -44,8 +46,15 @@ export function readPresets(value: unknown): IntersectionPreset[] {
     if (!customEast || !north || typeof roadId !== 'string' ||
         ![linked, append, automatic, motoBox, arrows, title].every(v => typeof v === 'boolean') ||
         !within(x, 1e7) || !within(y, 1e7) || !within(degrees, 360) || !within(gap, 1000) || gap < 0) continue;
+    let corner: CornerParameters | undefined;
+    if (s.corner !== undefined) {
+      if (!s.corner || typeof s.corner !== 'object') continue;
+      const { R1, R2, R3, angle1, angle3 } = s.corner;
+      corner = { R1, R2, R3, angle1, angle3 };
+      if (templateCorner({ ...customEast, northSouth: linked ? customEast : north, motoBox, arrows, corner }).error) continue;
+    }
     names.add(name);
-    result.push({ name, settings: { customEast, north, linked, append, automatic, manual: { x, y },
+    result.push({ name, settings: { customEast, north, linked, append, automatic, ...(corner && { corner }), manual: { x, y },
       options: { motoBox, arrows, title }, degrees, gap, roadId } });
   }
   return result;
